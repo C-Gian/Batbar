@@ -56,11 +56,13 @@ Cliccando su un rettangolo si apre un menu per quel dispositivo. Opzioni inizial
 2. **Non tutti i dispositivi comunicano la batteria a Windows**:
    - Bluetooth Low Energy (servizio GATT Battery 0x180F) → di solito sì.
    - Bluetooth classico (es. cuffie) → spesso sì, tramite una proprietà del dispositivo esposta da Windows.
-   - Dispositivi con ricevitore USB proprietario (Logitech Unifying/Lightspeed, molte cuffie gaming) → in genere **no**; servirebbero soluzioni specifiche per marca (fuori dallo scopo iniziale).
+   - Dispositivi con ricevitore USB proprietario (Logitech Unifying/Lightspeed, molte cuffie gaming) → Windows non li vede come Bluetooth; la batteria si legge parlando direttamente al ricevitore con il protocollo della marca.
+     - **Logitech**: protocollo **HID++ 2.0** (feature batteria 0x1000 / 0x1001 / 0x1004). È il **caso principale**, perché i dispositivi di Gian sono Logitech.
+     - Riferimenti open source: **LGSTrayBattery** (C#, Windows), **Solaar** (mouse/tastiere), **HeadsetControl** (cuffie).
 
 ## Stack proposto
 - **C# / .NET 8**, app desktop Windows (target `net8.0-windows10.0.19041.0` per accedere alle API WinRT di Windows).
-- Lettura batteria: API WinRT `Windows.Devices.Bluetooth` / `Windows.Devices.Enumeration` + proprietà PnP per il Bluetooth classico.
+- Lettura batteria: **HID++ Logitech** tramite i ricevitori USB (caso principale); API WinRT `Windows.Devices.Bluetooth` / `Windows.Devices.Enumeration` + proprietà PnP per eventuali dispositivi Bluetooth.
 - Disegno del widget: finestra Win32 personalizzata (interop con `user32.dll`), disegno manuale di icone e batteria.
 - Impostazioni salvate in JSON in `%AppData%\batbar\settings.json`.
 - Editor: Visual Studio / VS Code.
@@ -74,6 +76,6 @@ Cliccando su un rettangolo si apre un menu per quel dispositivo. Opzioni inizial
 5. Extra: notifiche batteria bassa, storico della carica, altro da decidere.
 
 ## I miei dispositivi
-_(da compilare: nome, tipo, Bluetooth o ricevitore USB)_
--
--
+- Mouse Logitech (modello da confermare), ricevitore USB.
+- Cuffie Logitech (modello da confermare), ricevitore USB.
+- Nessun dispositivo Bluetooth associato al PC (verificato con la fase 0).
