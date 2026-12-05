@@ -102,7 +102,7 @@ The goal is to support **any wireless device** (Bluetooth or USB receiver, any b
 0. **Device check** ✅ (done 2026-12-05): console probe. On the owner's PC: G305 via Lightspeed 90% (HID++ 0x1000), PRO X Wireless headset 51% (HID++ G PRO voltage).
 1. **Taskbar widget on Windows 10** with real data: `IBatteryProvider` core + Bluetooth and Logitech providers, polling + hot-plug, widget embedded in the taskbar.
 2. **Menu, settings, start with Windows, localization (EN + IT)**.
-3. **Installer**: downloadable setup `.exe` (self-contained, no .NET install needed), Start menu entry, "start with Windows" option, uninstaller; built automatically on GitHub.
+3. **Installer**: Inno Setup per-user installer (no admin), self-contained single-file exe (no .NET needed), Start menu entry, "start with Windows" option, clean close on update/uninstall (`batbar.exe --exit`); built by `.github/workflows/release.yml` on `v*` tags and published as a GitHub Release (free: public repo).
 4. **Fallback with notification-area icons**.
 5. **Windows 11 support**.
 6. **More providers** (DualSense, Xbox, Razer, SteelSeries, Corsair, HyperX…).

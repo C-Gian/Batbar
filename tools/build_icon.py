@@ -14,7 +14,7 @@ SOURCE = os.path.join(ROOT, "assets", "icon-source.png")
 ICO = os.path.join(ROOT, "src", "Batbar.App", "Assets", "batbar.ico")
 PREVIEW = os.path.join(ROOT, "docs", "icon-preview.png")
 SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
-MARGIN = 0.04  # empty border around the symbol, as a fraction of the side
+MARGIN = 0.0  # no empty border: the symbol fills the icon frame like the other tray icons
 
 
 def square(src):

@@ -31,6 +31,8 @@ internal sealed class BatbarContext : ApplicationContext
     private DateTime _nextAttachAttempt = DateTime.MinValue;
     private int _attachFailures;
     private bool _dialogOpen;
+    private readonly EventWaitHandle _exitEvent = new(false, EventResetMode.AutoReset, Program.ExitEventName);
+    private readonly RegisteredWaitHandle _exitWait;
 
     public BatbarContext()
     {
@@ -66,6 +68,11 @@ internal sealed class BatbarContext : ApplicationContext
         {
             if (e.Button == MouseButtons.Left) OpenTrayMenu();
         };
+
+        // "batbar.exe --exit" (installer / uninstaller) asks us to close cleanly.
+        _exitWait = ThreadPool.RegisterWaitForSingleObject(_exitEvent,
+            (_, _) => _ui.Post(_ => { Log.Info("Exit requested from command line"); ExitThread(); }, null),
+            null, Timeout.Infinite, executeOnlyOnce: true);
 
         KeepEmbedded();
         _monitor.Start();
@@ -372,6 +379,7 @@ internal sealed class BatbarContext : ApplicationContext
 
     protected override void ExitThreadCore()
     {
+        _exitWait.Unregister(null);
         _keeper.Stop();
         _trayIcon.Visible = false;
         _trayIcon.Dispose();
@@ -386,6 +394,7 @@ internal sealed class BatbarContext : ApplicationContext
         if (disposing)
         {
             _keeper.Dispose();
+            _exitEvent.Dispose();
         }
         base.Dispose(disposing);
     }

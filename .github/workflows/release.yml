@@ -1,0 +1,66 @@
+name: release
+
+# Builds the single-file batbar.exe and the installer, and publishes them as a GitHub Release.
+# Runs when a version tag is pushed (e.g. v0.1.0) or by hand from the Actions tab.
+# Free for public repositories.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version (e.g. 0.1.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          $v = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ github.event.inputs.version }}" } else { "${{ github.ref_name }}".TrimStart("v") }
+          "value=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Publish single-file exe (self-contained, no .NET needed on the PC)
+        run: >
+          dotnet publish src/Batbar.App/Batbar.App.csproj -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+          -p:DebugType=none -p:Version=${{ steps.version.outputs.value }}
+          -o publish
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          & $iscc.FullName "/DAppVersion=${{ steps.version.outputs.value }}" "/DPublishDir=..\publish" installer\batbar.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "${{ steps.version.outputs.value }}"
+          $tag = "v$v"
+          Copy-Item publish\batbar.exe "dist\batbar-$v-portable.exe"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag dist\* --clobber
+          } else {
+            gh release create $tag dist\* --title "batbar $v" --notes "Download **batbar-setup-$v.exe** and run it. Windows may show 'Windows protected your PC': click *More info* → *Run anyway* (the app is not code-signed)."
+          }

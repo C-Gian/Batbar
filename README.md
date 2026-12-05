@@ -3,7 +3,12 @@
 A personal Windows 10/11 app that shows the battery level of wireless devices right in the taskbar.
 Requirements, constraints and roadmap: [`docs/batbar-context.md`](docs/batbar-context.md).
 
-## Requirements
+## Install (for users)
+Download **batbar-setup-x.y.z.exe** from [Releases](https://github.com/C-Gian/Batbar/releases/latest) and run it.
+No administrator rights and no .NET installation needed. The installer can enable "Start batbar when Windows starts".
+Windows may show *"Windows protected your PC"* because the app is not code-signed: click **More info → Run anyway**.
+
+## Requirements (for development)
 - Windows 10 or 11
 - [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) (check with `dotnet --version`)
 
@@ -46,5 +51,12 @@ src/Batbar.Probe/           phase 0: console device check (diagnostics for new d
 src/Batbar.Core/            battery engine: models, providers (Logitech HID++, Bluetooth), monitor
 src/Batbar.Watch/           phase 1a: console live view of the engine
 src/Batbar.Taskbar/         taskbar embedding, isolated (the fragile part; Windows 10 now, 11 later)
-src/Batbar.App/             the app: widget drawing, menu, wiring (WinForms)
+src/Batbar.App/             the app: widget drawing, menu, settings, wiring (WinForms)
+installer/batbar.iss        Inno Setup script (per-user installer)
+assets/icon-source.png      icon artwork; tools/build_icon.py builds the .ico
+.github/workflows/          build on every push; release on version tags (v*)
 ```
+
+## Releasing
+Push a tag like `v0.2.0` (or run the *release* workflow by hand): GitHub builds `batbar-setup-0.2.0.exe`
+and a portable `batbar-0.2.0-portable.exe` and attaches them to a GitHub Release.
