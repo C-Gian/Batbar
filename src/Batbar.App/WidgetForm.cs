@@ -19,11 +19,13 @@ namespace Batbar.App;
 /// </summary>
 internal sealed class WidgetForm : Form
 {
-    private const float CellWidth = 62;
+    private const float CellWidth = 76;      // includes the gap between devices
+    private const float CellGap = 12;        // empty space on the right of each cell
     private const float CellPadding = 4;
     private const float IconWidth = 22;
-    private const float BatteryWidth = 24;
-    private const float BatteryHeight = 11;
+    private const float ColumnWidth = 34;    // battery + percentage column
+    private const float BatteryWidth = 18;
+    private const float BatteryHeight = 8;
 
     private readonly ToolTip _toolTip = new() { InitialDelay = 300, ReshowDelay = 100, ShowAlways = true };
     private List<DeviceBattery> _visible = new();
@@ -85,7 +87,13 @@ internal sealed class WidgetForm : Form
     public void SetDevices(IReadOnlyList<DeviceBattery> devices)
     {
         // Devices that are off are hidden; connected devices with an unreadable battery show "?".
-        _visible = devices.Where(d => d.Connected).ToList();
+        var visible = devices.Where(d => d.Connected).ToList();
+
+        // Repaint only when something visible changed (name, kind, percentage, charging).
+        static string Key(DeviceBattery d) => $"{d.Id}|{d.Name}|{d.Kind}|{d.Percent}|{d.Charging}";
+        if (visible.Select(Key).SequenceEqual(_visible.Select(Key))) return;
+
+        _visible = visible;
         _hoverIndex = -1;
         Invalidate();
     }
@@ -140,7 +148,7 @@ internal sealed class WidgetForm : Form
         var midY = cell.Height / 2;
 
         // Left: device icon (Segoe MDL2 Assets glyphs, built into Windows 10/11).
-        using (var iconFont = new Font("Segoe MDL2 Assets", 17 * s, GraphicsUnit.Pixel))
+        using (var iconFont = new Font("Segoe MDL2 Assets", 18 * s, GraphicsUnit.Pixel))
         using (var iconBrush = new SolidBrush(fg))
         using (var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
         {
@@ -148,43 +156,62 @@ internal sealed class WidgetForm : Form
             g.DrawString(Glyph(device?.Kind ?? DeviceKind.Unknown), iconFont, iconBrush, iconRect, center);
         }
 
-        // Right, top: battery outline + fill.
-        var x0 = cell.X + (CellPadding + IconWidth + CellPadding) * s;
-        var body = new RectangleF(x0, midY - 12 * s, BatteryWidth * s, BatteryHeight * s);
+        var column = new RectangleF(cell.X + (CellPadding + IconWidth + CellPadding) * s, 0, ColumnWidth * s, cell.Height);
         var level = LevelColor(device?.Percent);
+
+        // Right, top: small battery, centered in the column.
+        var body = new RectangleF(column.X + (column.Width - BatteryWidth * s) / 2 - 1 * s, midY - 12 * s,
+                                  BatteryWidth * s, BatteryHeight * s);
         using (var pen = new Pen(fg, Math.Max(1, s)))
         using (var fgBrush = new SolidBrush(fg))
         {
             g.DrawRectangle(pen, body.X, body.Y, body.Width, body.Height);
-            g.FillRectangle(fgBrush, body.Right + 0.5f * s, body.Y + 3 * s, 2 * s, body.Height - 6 * s);
+            g.FillRectangle(fgBrush, body.Right + 0.5f * s, body.Y + 2 * s, 1.5f * s, body.Height - 4 * s);
         }
 
         if (device?.Percent is int percent)
         {
-            var inner = RectangleF.Inflate(body, -2 * s, -2 * s);
+            var inner = RectangleF.Inflate(body, -1.5f * s, -1.5f * s);
             inner.Width = Math.Max(1, inner.Width * Math.Clamp(percent, 0, 100) / 100f);
             using var fill = new SolidBrush(level ?? fg);
             g.FillRectangle(fill, inner);
         }
 
-        // Right, bottom: percentage.
+        // Right, bottom: bigger percentage.
         var text = device is null ? "–" : device.Percent is int p ? $"{p}%" : "?";
-        using (var font = new Font("Segoe UI", 11 * s, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var font = new Font("Segoe UI", 14 * s, FontStyle.Bold, GraphicsUnit.Pixel))
         using (var brush = new SolidBrush(level ?? fg))
         using (var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Near })
         {
-            var textRect = new RectangleF(body.X - 4 * s, midY + 1 * s, body.Width + 8 * s, 14 * s);
+            var textRect = new RectangleF(column.X - 4 * s, midY - 3 * s, column.Width + 8 * s, 18 * s);
             g.DrawString(text, font, brush, textRect, center);
         }
     }
 
-    private Color? LevelColor(int? percent) => percent switch
+    /// <summary>
+    /// Continuous color from the charge: hue goes smoothly from red (0%) through orange/yellow to green (100%).
+    /// No thresholds: every percentage has its own color.
+    /// </summary>
+    private Color? LevelColor(int? percent)
     {
-        null => null,
-        > 50 => _lightTheme ? Color.FromArgb(34, 139, 60) : Color.FromArgb(76, 199, 106),
-        > 20 => _lightTheme ? Color.FromArgb(204, 118, 0) : Color.FromArgb(242, 163, 58),
-        _ => Color.FromArgb(229, 72, 77),
-    };
+        if (percent is not int p) return null;
+        var hue = 120.0 * Math.Clamp(p, 0, 100) / 100.0;   // 0 = red, 60 = yellow, 120 = green
+        return _lightTheme ? FromHsv(hue, 0.85, 0.70) : FromHsv(hue, 0.70, 0.95);
+    }
+
+    private static Color FromHsv(double hue, double saturation, double value)
+    {
+        var c = value * saturation;
+        var x = c * (1 - Math.Abs(hue / 60 % 2 - 1));
+        var m = value - c;
+        var (r, g, b) = hue switch
+        {
+            < 60 => (c, x, 0.0),
+            < 120 => (x, c, 0.0),
+            _ => (0.0, c, x),
+        };
+        return Color.FromArgb((int)Math.Round((r + m) * 255), (int)Math.Round((g + m) * 255), (int)Math.Round((b + m) * 255));
+    }
 
     private static string Glyph(DeviceKind kind) => kind switch
     {

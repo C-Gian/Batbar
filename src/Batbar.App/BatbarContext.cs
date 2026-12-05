@@ -17,6 +17,7 @@ internal sealed class BatbarContext : ApplicationContext
     private readonly BatteryMonitor _monitor;
     private readonly System.Windows.Forms.Timer _keeper = new() { Interval = 1000 };
     private readonly SynchronizationContext _ui;
+    private readonly NotifyIcon _trayIcon;
     private ITaskbarHost? _host;
     private WidgetForm? _widget;
     private IReadOnlyList<DeviceBattery> _devices = Array.Empty<DeviceBattery>();
@@ -35,6 +36,19 @@ internal sealed class BatbarContext : ApplicationContext
         _keeper.Start();
 
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+
+        // Always-available way to reach the menu, even with no device connected.
+        var trayMenu = new ContextMenuStrip();
+        trayMenu.Items.Add(UiText.RefreshNow, null, (_, _) => _ = _monitor.RefreshAsync());
+        trayMenu.Items.Add(new ToolStripSeparator());
+        trayMenu.Items.Add(UiText.Exit, null, (_, _) => ExitThread());
+        _trayIcon = new NotifyIcon
+        {
+            Icon = SystemIcons.Application,
+            Text = "batbar",
+            ContextMenuStrip = trayMenu,
+            Visible = true,
+        };
 
         KeepEmbedded();
         _monitor.Start();
@@ -133,6 +147,8 @@ internal sealed class BatbarContext : ApplicationContext
     protected override void ExitThreadCore()
     {
         _keeper.Stop();
+        _trayIcon.Visible = false;
+        _trayIcon.Dispose();
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         _monitor.Dispose();
         DestroyWidget();

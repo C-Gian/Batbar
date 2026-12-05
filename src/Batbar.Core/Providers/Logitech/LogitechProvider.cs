@@ -29,6 +29,9 @@ public sealed class LogitechProvider : IBatteryProvider
     // What we learned about each device slot, so we don't rediscover it on every poll.
     private readonly ConcurrentDictionary<string, SlotInfo> _slots = new();
 
+    // Steadies percentages derived from a voltage (headsets, 0x1001, 0x1F20).
+    private static readonly VoltageSmoother Smoother = new();
+
     private sealed record SlotInfo(string Name, DeviceKind Kind, ushort BatteryFeature, byte BatteryIndex);
 
     // Wireless mice/keyboards go to sleep when idle and stop answering: keep showing the last
@@ -104,15 +107,22 @@ public sealed class LogitechProvider : IBatteryProvider
 
         var reply = channel.RequestWithSoftwareId(0xFF, 0x06, 0, 0x0D, RequestTimeoutMs);
         if (reply is null)
+        {
+            Smoother.Reset(id);
             return new DeviceBattery(id, name, DeviceKind.Headset, null, ChargingState.Unknown, false, "Logitech HID++", "no answer (headset off?)");
+        }
 
-        var mv = (reply[0] << 8) | reply[1];
-        if (mv < BatteryCurves.GPro.Millivolts[^1])
-            return new DeviceBattery(id, name, DeviceKind.Headset, null, ChargingState.Unknown, false, "Logitech HID++", $"{mv} mV (headset off?)");
+        var raw = (reply[0] << 8) | reply[1];
+        if (raw < BatteryCurves.GPro.Millivolts[^1])
+        {
+            Smoother.Reset(id);
+            return new DeviceBattery(id, name, DeviceKind.Headset, null, ChargingState.Unknown, false, "Logitech HID++", $"{raw} mV (headset off?)");
+        }
 
-        var charging = reply[2] == 0x03 ? ChargingState.Charging : ChargingState.Discharging;
-        return new DeviceBattery(id, name, DeviceKind.Headset, BatteryCurves.ToPercent(BatteryCurves.GPro, mv),
-            charging, true, "Logitech HID++", $"G PRO voltage {mv} mV");
+        var isCharging = reply[2] == 0x03;
+        var (mv, percent) = Smoother.Smooth(id, raw, isCharging, v => BatteryCurves.ToPercent(BatteryCurves.GPro, v));
+        return new DeviceBattery(id, name, DeviceKind.Headset, percent,
+            isCharging ? ChargingState.Charging : ChargingState.Discharging, true, "Logitech HID++", $"G PRO voltage {mv} mV (raw {raw})");
     }
 
     // ---------------------------------------------------------------
@@ -151,7 +161,7 @@ public sealed class LogitechProvider : IBatteryProvider
             if (slot is null) continue;
             _slots[slotKey] = slot;
 
-            var battery = ReadBattery(channel, index, slot);
+            var battery = ReadBattery(channel, index, slot, slotKey);
             if (battery is null)
             {
                 // Feature indexes may have changed (e.g. firmware update): rediscover next time.
@@ -184,7 +194,7 @@ public sealed class LogitechProvider : IBatteryProvider
 
     private sealed record BatteryReading(int? Percent, ChargingState Charging, string Detail);
 
-    private static BatteryReading? ReadBattery(HidppChannel channel, byte index, SlotInfo slot)
+    private static BatteryReading? ReadBattery(HidppChannel channel, byte index, SlotInfo slot, string key)
     {
         switch (slot.BatteryFeature)
         {
@@ -225,8 +235,9 @@ public sealed class LogitechProvider : IBatteryProvider
                 var r = channel.Request(index, slot.BatteryIndex, 0, RequestTimeoutMs);
                 if (r is null) return null;
                 var mv = (r[0] << 8) | r[1];
-                var charging = (r[2] & 0x80) != 0 ? ChargingState.Charging : ChargingState.Discharging;
-                return new BatteryReading(BatteryCurves.ToPercent(BatteryCurves.LiIon, mv), charging, $"HID++ 0x1001 {mv} mV");
+                var isCharging = (r[2] & 0x80) != 0;
+                var (avg, percent) = Smoother.Smooth(key, mv, isCharging, v => BatteryCurves.ToPercent(BatteryCurves.LiIon, v));
+                return new BatteryReading(percent, isCharging ? ChargingState.Charging : ChargingState.Discharging, $"HID++ 0x1001 {avg} mV");
             }
 
             case FeatureAdcMeasurement:
@@ -235,8 +246,9 @@ public sealed class LogitechProvider : IBatteryProvider
                 if (r is null) return null;
                 var mv = (r[0] << 8) | r[1];
                 if (mv == 0) return new BatteryReading(null, ChargingState.Unknown, "HID++ 0x1F20 no reading");
-                var charging = r[2] == 0x03 ? ChargingState.Charging : ChargingState.Discharging;
-                return new BatteryReading(BatteryCurves.ToPercent(BatteryCurves.GPro, mv), charging, $"HID++ 0x1F20 {mv} mV");
+                var isCharging = r[2] == 0x03;
+                var (avg, percent) = Smoother.Smooth(key, mv, isCharging, v => BatteryCurves.ToPercent(BatteryCurves.GPro, v));
+                return new BatteryReading(percent, isCharging ? ChargingState.Charging : ChargingState.Discharging, $"HID++ 0x1F20 {avg} mV");
             }
 
             default:

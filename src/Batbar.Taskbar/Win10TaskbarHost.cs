@@ -30,7 +30,15 @@ public sealed class Win10TaskbarHost : ITaskbarHost
 
     public bool IsAttached => _window != IntPtr.Zero && IsWindow(_window) && IsWindow(_tray) && IsWindow(_taskSwitch);
 
-    public float Scale => _tray == IntPtr.Zero ? 1f : Math.Max(1, GetDpiForWindow(_tray)) / 96f;
+    public float Scale
+    {
+        get
+        {
+            // Works before Attach too (the widget is built at this scale before being attached).
+            var tray = _tray != IntPtr.Zero ? _tray : FindWindow("Shell_TrayWnd", null);
+            return tray == IntPtr.Zero ? 1f : Math.Max(1, GetDpiForWindow(tray)) / 96f;
+        }
+    }
 
     public int Height => GetClientRect(_rebar, out var r) ? r.Height : 0;
 
@@ -82,27 +90,43 @@ public sealed class Win10TaskbarHost : ITaskbarHost
         if (!IsAttached) return false;
         if (!GetClientRect(_rebar, out var rebar) || !GetWindowRect(_taskSwitch, out var taskScreen)) return false;
 
-        // Program buttons area, in ReBar coordinates.
-        var topLeft = new POINT { X = taskScreen.Left, Y = taskScreen.Top };
-        ScreenToClient(_rebar, ref topLeft);
+        var ourLeft = rebar.Width - _width;
 
-        var maxTaskWidth = rebar.Width - topLeft.X - _width;
-        if (maxTaskWidth < 0) maxTaskWidth = 0;
-        if (taskScreen.Width != maxTaskWidth)
-            MoveWindow(_taskSwitch, topLeft.X, topLeft.Y, maxTaskWidth, taskScreen.Height, true);
+        // Program buttons area, in ReBar coordinates. Shrink it only if it overlaps our space:
+        // touching it when not needed makes Explorer re-lay out (and repaint) the whole taskbar.
+        var taskTopLeft = new POINT { X = taskScreen.Left, Y = taskScreen.Top };
+        ScreenToClient(_rebar, ref taskTopLeft);
+        var taskRight = taskTopLeft.X + taskScreen.Width;
+        if (taskRight > ourLeft)
+        {
+            var newWidth = Math.Max(0, ourLeft - taskTopLeft.X);
+            MoveWindow(_taskSwitch, taskTopLeft.X, taskTopLeft.Y, newWidth, taskScreen.Height, true);
+            Trace($"program buttons shrunk {taskScreen.Width} -> {newWidth}px");
+        }
 
-        // Our window: right end of the ReBar, full height.
-        var target = new NativeMethods.RECT { Left = rebar.Width - _width, Top = 0, Right = rebar.Width, Bottom = rebar.Height };
+        // Our window: right end of the ReBar, full height. Move it only if it is really somewhere else.
         if (GetWindowRect(_window, out var ours))
         {
             var ourTopLeft = new POINT { X = ours.Left, Y = ours.Top };
             ScreenToClient(_rebar, ref ourTopLeft);
-            var current = new NativeMethods.RECT { Left = ourTopLeft.X, Top = ourTopLeft.Y, Right = ourTopLeft.X + ours.Width, Bottom = ourTopLeft.Y + ours.Height };
-            if (!current.Equals(target))
-                MoveWindow(_window, target.Left, target.Top, target.Width, target.Height, true);
+            if (Math.Abs(ourTopLeft.X - ourLeft) > 1 || Math.Abs(ourTopLeft.Y) > 1 ||
+                Math.Abs(ours.Width - _width) > 1 || Math.Abs(ours.Height - rebar.Height) > 1)
+            {
+                MoveWindow(_window, ourLeft, 0, _width, rebar.Height, true);
+                Trace($"widget moved from ({ourTopLeft.X},{ourTopLeft.Y} {ours.Width}x{ours.Height}) to ({ourLeft},0 {_width}x{rebar.Height})");
+            }
         }
 
         return true;
+    }
+
+    // Layout changes are logged (first 50 only) to diagnose flicker or position problems.
+    private int _traceCount;
+
+    private void Trace(string message)
+    {
+        if (++_traceCount <= 50) Log.Info($"Taskbar: {message}");
+        else if (_traceCount == 51) Log.Info("Taskbar: (further layout messages suppressed)");
     }
 
     public int? SampleBackground()
