@@ -64,7 +64,10 @@ internal sealed class WidgetForm : Form
     {
         get
         {
-            var n = Math.Max(1, _visible.Count);
+            // No devices yet: take (almost) no space and draw nothing. One pixel keeps the layered
+            // window valid; the notification-area icon still gives access to the menu.
+            var n = _visible.Count;
+            if (n == 0) return 1;
             return (int)Math.Ceiling((n * CellWidth + (n - 1) * CellSpacing) * TaskbarScale);
         }
     }
@@ -209,10 +212,7 @@ internal sealed class WidgetForm : Form
         g.TextRenderingHint = textHint;
 
         if (_visible.Count == 0)
-        {
-            DrawCell(g, 0, null);
             return;
-        }
 
         for (var i = 0; i < _visible.Count; i++)
             DrawCell(g, i, _visible[i]);

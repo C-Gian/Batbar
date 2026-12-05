@@ -26,6 +26,11 @@ public sealed class BatteryMonitor : IDisposable
     private readonly object _lock = new();
     private Timer? _pollTimer;
     private Timer? _quickTimer;
+    private DateTime _startedAt;
+    private int _quickTicks;
+
+    /// <summary>Right after Windows starts, devices and USB receivers can take a while to be ready.</summary>
+    private static readonly TimeSpan WarmUp = TimeSpan.FromMinutes(3);
     private Timer? _debounceTimer;
 
     public BatteryMonitor(IEnumerable<IBatteryProvider> providers, TimeSpan interval)
@@ -55,7 +60,8 @@ public sealed class BatteryMonitor : IDisposable
     {
         DeviceList.Local.Changed += OnDeviceListChanged;
         _pollTimer = new Timer(_ => _ = RefreshAsync(), null, TimeSpan.Zero, Interval);
-        _quickTimer = new Timer(_ => _ = RefreshAsync(quick: true), null, QuickInterval, QuickInterval);
+        _startedAt = DateTime.UtcNow;
+        _quickTimer = new Timer(_ => OnQuickTick(), null, QuickInterval, QuickInterval);
         Log.Info($"Monitor started: {string.Join(", ", _providers.Select(p => p.Name))}, every {Interval.TotalSeconds:0}s");
     }
 
@@ -63,10 +69,12 @@ public sealed class BatteryMonitor : IDisposable
     /// Reads all providers now (quick = only the cheap checks). Concurrent calls are merged into one.
     /// Results are published as soon as each provider answers: a slow provider never delays the others.
     /// </summary>
-    public async Task RefreshAsync(bool quick = false)
+    public Task RefreshAsync(bool quick = false) => RefreshAsync(quick, fromTimer: false);
+
+    private async Task RefreshAsync(bool quick, bool fromTimer)
     {
         if (_cts.IsCancellationRequested) return;
-        if (quick)
+        if (quick || fromTimer)
         {
             if (!await _refreshGate.WaitAsync(0)) return; // something is already running: skip this quick round
         }
@@ -84,6 +92,26 @@ public sealed class BatteryMonitor : IDisposable
         {
             _refreshGate.Release();
         }
+    }
+
+    /// <summary>
+    /// Every 3 s. Normally a cheap quick read; but while no device is readable (e.g. just after boot,
+    /// when receivers are still waking up) a full read, so devices show up as soon as they answer:
+    /// every 3 s during the first minutes, then every 15 s.
+    /// </summary>
+    private void OnQuickTick()
+    {
+        _quickTicks++;
+        var anyReadable = Devices.Any(d => d.Connected && d.Percent is not null);
+        if (anyReadable)
+        {
+            _ = RefreshAsync(quick: true);
+            return;
+        }
+
+        var warmingUp = DateTime.UtcNow - _startedAt < WarmUp;
+        if (warmingUp || _quickTicks % 5 == 0) _ = RefreshAsync(quick: false, fromTimer: true);
+        else _ = RefreshAsync(quick: true);
     }
 
     private void Publish()
