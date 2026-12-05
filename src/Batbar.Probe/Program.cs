@@ -1,5 +1,6 @@
 // batbar phase 0: lists devices and tries to read their battery in several ways.
 using System.Text.RegularExpressions;
+using Batbar.Probe;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
 using Windows.Devices.Enumeration;
@@ -157,6 +158,13 @@ catch (Exception ex)
 {
     Console.WriteLine($"  ERROR: {ex.Message}");
 }
+
+// ---------------------------------------------------------------
+// 5) Logitech HID++: talk directly to receivers and headsets
+// ---------------------------------------------------------------
+Console.WriteLine();
+Console.WriteLine("=== 5) Logitech HID++ (direct battery read) ===");
+LogitechProbe.Run();
 
 Console.WriteLine();
 Console.WriteLine("Done. Press Enter to close.");

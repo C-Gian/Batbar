@@ -10,4 +10,9 @@
     <RootNamespace>Batbar.Probe</RootNamespace>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Cross-platform HID access (open device, write/read reports). Apache-2.0. -->
+    <PackageReference Include="HidSharp" Version="2.6.4" />
+  </ItemGroup>
+
 </Project>

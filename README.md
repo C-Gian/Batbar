@@ -19,7 +19,8 @@ The probe lists devices and the battery it can read, in these sections:
 1. battery already known to Windows (same as Settings > Bluetooth);
 2. paired classic Bluetooth devices and whether they are connected;
 3. paired Bluetooth LE devices, with a direct battery read (GATT);
-4. USB input devices (HID) grouped by vendor/product, to identify proprietary receivers.
+4. USB input devices (HID) grouped by vendor/product, to identify proprietary receivers;
+5. Logitech HID++: battery read directly from Logitech receivers and headsets.
 
 ## Layout
 ```
