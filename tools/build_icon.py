@@ -4,6 +4,8 @@ The source is a large PNG with a transparent background. The script trims the em
 centers the symbol on a square canvas, renders every Windows icon size with a high-quality filter
 and writes docs/icon-preview.png (sizes on dark and light backgrounds, zoomed 4x).
 
+Hand-tuned sizes: if assets/icon-<size>.png exists (e.g. icon-32.png), it is used as-is for that size.
+
 Run:  python tools/build_icon.py
 """
 import os
@@ -29,7 +31,13 @@ def square(src):
 
 def main():
     base = square(Image.open(SOURCE).convert("RGBA"))
-    images = [base.resize((s, s), Image.LANCZOS) for s in SIZES]
+    images = []
+    for s in SIZES:
+        tuned = os.path.join(ROOT, "assets", f"icon-{s}.png")
+        if os.path.exists(tuned):
+            images.append(Image.open(tuned).convert("RGBA").resize((s, s), Image.LANCZOS))
+        else:
+            images.append(base.resize((s, s), Image.LANCZOS))
     os.makedirs(os.path.dirname(ICO), exist_ok=True)
     images[-1].save(ICO, format="ICO", sizes=[(i.width, i.height) for i in images], append_images=images[:-1])
 
