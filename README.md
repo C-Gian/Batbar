@@ -22,9 +22,20 @@ The probe lists devices and the battery it can read, in these sections:
 4. USB input devices (HID) grouped by vendor/product, to identify proprietary receivers;
 5. Logitech HID++: battery read directly from Logitech receivers and headsets.
 
+## Phase 1a: battery engine (live)
+Shows the live list of devices from every provider, refreshed every 30 s and whenever a USB device is plugged/unplugged:
+
+```
+dotnet run --project src/Batbar.Watch
+```
+
+`R` refreshes now, `Q` quits. Log file: `%AppData%\batbar\logs\batbar.log`.
+
 ## Layout
 ```
 Batbar.sln
 docs/batbar-context.md      project context (source of truth)
-src/Batbar.Probe/           phase 0: console device check
+src/Batbar.Probe/           phase 0: console device check (diagnostics for new devices)
+src/Batbar.Core/            battery engine: models, providers (Logitech HID++, Bluetooth), monitor
+src/Batbar.Watch/           phase 1a: console live view of the engine
 ```
