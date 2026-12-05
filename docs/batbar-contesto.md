@@ -78,4 +78,4 @@ Cliccando su un rettangolo si apre un menu per quel dispositivo. Opzioni inizial
 ## I miei dispositivi
 - Mouse Logitech (modello da confermare), ricevitore USB.
 - Cuffie Logitech (modello da confermare), ricevitore USB.
-- Nessun dispositivo Bluetooth associato al PC (verificato con la fase 0).
+- Il PC fisso non ha Bluetooth: tutti i dispositivi passano da ricevitori USB.
