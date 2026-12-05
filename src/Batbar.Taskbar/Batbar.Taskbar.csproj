@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Taskbar embedding, isolated on purpose: there is no official API for this, so it is the most
+    fragile part of batbar (especially on Windows 11). Nothing else in the app touches the taskbar.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Batbar.Taskbar</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Batbar.Core\Batbar.Core.csproj" />
+  </ItemGroup>
+
+</Project>

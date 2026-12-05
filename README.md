@@ -31,6 +31,13 @@ dotnet run --project src/Batbar.Watch
 
 `R` refreshes now, `Q` quits. Log file: `%AppData%\batbar\logs\batbar.log`.
 
+## Phase 1b: the app (taskbar widget, Windows 10)
+```
+dotnet run --project src/Batbar.App
+```
+One cell per connected device appears in the taskbar, left of the clock area. Hover for details, click for the menu.
+Close it with **Exit** from the menu, so the taskbar gets its space back.
+
 ## Layout
 ```
 Batbar.sln
@@ -38,4 +45,6 @@ docs/batbar-context.md      project context (source of truth)
 src/Batbar.Probe/           phase 0: console device check (diagnostics for new devices)
 src/Batbar.Core/            battery engine: models, providers (Logitech HID++, Bluetooth), monitor
 src/Batbar.Watch/           phase 1a: console live view of the engine
+src/Batbar.Taskbar/         taskbar embedding, isolated (the fragile part; Windows 10 now, 11 later)
+src/Batbar.App/             the app: widget drawing, menu, wiring (WinForms)
 ```

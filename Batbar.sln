@@ -8,6 +8,10 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Batbar.Core", "src\Batbar.C
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Batbar.Watch", "src\Batbar.Watch\Batbar.Watch.csproj", "{3F27440A-527A-440C-B385-801A1307F899}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Batbar.Taskbar", "src\Batbar.Taskbar\Batbar.Taskbar.csproj", "{EC3877F7-1446-4C20-9401-DB754655CCAA}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Batbar.App", "src\Batbar.App\Batbar.App.csproj", "{3A28566A-A1F0-415D-AEBC-080EBA5E70B1}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -26,6 +30,14 @@ Global
 		{3F27440A-527A-440C-B385-801A1307F899}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{3F27440A-527A-440C-B385-801A1307F899}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{3F27440A-527A-440C-B385-801A1307F899}.Release|Any CPU.Build.0 = Release|Any CPU
+		{EC3877F7-1446-4C20-9401-DB754655CCAA}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{EC3877F7-1446-4C20-9401-DB754655CCAA}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{EC3877F7-1446-4C20-9401-DB754655CCAA}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{EC3877F7-1446-4C20-9401-DB754655CCAA}.Release|Any CPU.Build.0 = Release|Any CPU
+		{3A28566A-A1F0-415D-AEBC-080EBA5E70B1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{3A28566A-A1F0-415D-AEBC-080EBA5E70B1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{3A28566A-A1F0-415D-AEBC-080EBA5E70B1}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{3A28566A-A1F0-415D-AEBC-080EBA5E70B1}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
