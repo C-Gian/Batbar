@@ -44,7 +44,7 @@ internal sealed class BatbarContext : ApplicationContext
         trayMenu.Items.Add(UiText.Exit, null, (_, _) => ExitThread());
         _trayIcon = new NotifyIcon
         {
-            Icon = SystemIcons.Application,
+            Icon = AppIcon.Small,
             Text = "batbar",
             ContextMenuStrip = trayMenu,
             Visible = true,
@@ -83,9 +83,9 @@ internal sealed class BatbarContext : ApplicationContext
             _host = TaskbarHostFactory.Create();
             if (_host is null) return; // unsupported Windows version (checked at startup)
 
+            Log.Info($"Widget: building (scale {_host.Scale:0.00}, {_devices.Count} device(s) known)");
             var widget = new WidgetForm(_host.Scale);
-            widget.RefreshRequested += (_, _) => _ = _monitor.RefreshAsync();
-            widget.ExitRequested += (_, _) => ExitThread();
+            widget.MenuRequested += (_, device) => ShowMenu(device);
             widget.SetDevices(_devices);
 
             if (!_host.Attach(widget.Handle, widget.DesiredWidth))
@@ -109,6 +109,21 @@ internal sealed class BatbarContext : ApplicationContext
         {
             Log.Error("Keeping the widget in the taskbar failed", ex);
         }
+    }
+
+    private void ShowMenu(DeviceBattery? device)
+    {
+        var menu = new ContextMenuStrip();
+        if (device is not null)
+        {
+            menu.Items.Add(new ToolStripMenuItem(device.Name) { Enabled = false });
+            menu.Items.Add(new ToolStripSeparator());
+        }
+        menu.Items.Add(UiText.RefreshNow, null, (_, _) => _ = _monitor.RefreshAsync());
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(UiText.Exit, null, (_, _) => ExitThread());
+        menu.Closed += (_, _) => _ui.Post(_ => menu.Dispose(), null);
+        menu.Show(Cursor.Position);
     }
 
     private static Color? ToColor(int? colorRef) => colorRef is int c

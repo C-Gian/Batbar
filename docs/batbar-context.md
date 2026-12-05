@@ -24,10 +24,9 @@ It replaces Bluetooth Battery Monitor, whose free tier handles only one device. 
   - **Left**: device type icon (mouse, keyboard, headset, controller, generic).
   - **Right, top**: battery icon filled in proportion to the charge, colored by charge level.
   - **Right, bottom**: percentage, text colored by charge level.
-- Default colors (configurable thresholds):
-  - > 50% → green
-  - 21–50% → yellow/orange
-  - ≤ 20% → red
+- Colors: **continuous gradient**, no thresholds: hue goes from red (0%) through orange/yellow to green (100%). Battery fill and percentage text use the same color.
+- Rendering: per-pixel transparency (layered window) for clean edges on any taskbar; color-key fallback if Windows refuses it. Hover shows a soft rounded highlight like the taskbar buttons.
+- App icon: dark rounded square with a battery filled with the same gradient (`tools/make_icon.py` generates `src/Batbar.App/Assets/batbar.ico`).
 - Must adapt to: light/dark taskbar theme, DPI scaling (100%, 125%, 150%…), taskbar height.
 - Device connected but battery unreadable → show "?" instead of the percentage.
 
@@ -99,10 +98,11 @@ The goal is to support **any wireless device** (Bluetooth or USB receiver, any b
 0. **Device check** ✅ (done 2026-12-05): console probe. On the owner's PC: G305 via Lightspeed 90% (HID++ 0x1000), PRO X Wireless headset 51% (HID++ G PRO voltage).
 1. **Taskbar widget on Windows 10** with real data: `IBatteryProvider` core + Bluetooth and Logitech providers, polling + hot-plug, widget embedded in the taskbar.
 2. **Menu, settings, start with Windows, localization (EN + IT)**.
-3. **Fallback with notification-area icons**.
-4. **Windows 11 support**.
-5. **More providers** (DualSense, Xbox, Razer, SteelSeries, Corsair, HyperX…).
-6. Extras: low battery notifications, charge history, other ideas.
+3. **Installer**: downloadable setup `.exe` (self-contained, no .NET install needed), Start menu entry, "start with Windows" option, uninstaller; built automatically on GitHub.
+4. **Fallback with notification-area icons**.
+5. **Windows 11 support**.
+6. **More providers** (DualSense, Xbox, Razer, SteelSeries, Corsair, HyperX…).
+7. Extras: low battery notifications, charge history, other ideas.
 
 ## My devices
 - Logitech **G305** mouse via **Lightspeed receiver** (USB `046D:C53F`).

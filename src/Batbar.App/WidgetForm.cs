@@ -1,5 +1,6 @@
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
+using Batbar.Core.Diagnostics;
 using Batbar.Core.Models;
 using Microsoft.Win32;
 
@@ -8,30 +9,39 @@ namespace Batbar.App;
 /// <summary>
 /// The widget drawn inside the taskbar: one cell per device.
 /// <code>
-/// ┌──────────────────┐
-/// │        │ [▮▮▮▯]  │
-/// │  ICON  │         │
-/// │        │   78%   │
-/// └──────────────────┘
+///  ┌───────────────────────┐
+///  │        ▭▭▭▭▭▯          │
+///  │  ICON                 │
+///  │         78%           │
+///  └───────────────────────┘
 /// </code>
 /// It knows nothing about the taskbar: BatbarContext asks the taskbar module to place it.
-/// All sizes below are in "logical" pixels (100% scale) and multiplied by the taskbar scale.
+/// Rendering: a 32-bit image with real transparency (see <see cref="LayeredWindow"/>);
+/// if Windows refuses it, falls back to a "color key" (one color made transparent).
+/// All sizes are logical pixels (100% scale), multiplied by the taskbar scale.
 /// </summary>
 internal sealed class WidgetForm : Form
 {
-    private const float CellWidth = 76;      // includes the gap between devices
-    private const float CellGap = 12;        // empty space on the right of each cell
-    private const float CellPadding = 4;
-    private const float IconWidth = 22;
-    private const float ColumnWidth = 34;    // battery + percentage column
-    private const float BatteryWidth = 18;
+    // Layout (logical px). Cell = [pad][icon][gap][battery + %][pad], cells separated by CellSpacing.
+    private const float PadX = 8;
+    private const float IconBox = 18;
+    private const float IconGlyph = 16;
+    private const float IconToColumn = 5;
+    private const float ColumnWidth = 30;
+    private const float CellSpacing = 2;
+    private const float BatteryWidth = 17;
     private const float BatteryHeight = 8;
+    private const float BatteryToText = 2;
+    private const float TextSize = 12.5f;
+    private const float HoverInsetY = 3;
+    private const float CellWidth = PadX + IconBox + IconToColumn + ColumnWidth + PadX;
 
-    private readonly ToolTip _toolTip = new() { InitialDelay = 300, ReshowDelay = 100, ShowAlways = true };
+    private readonly ToolTip _toolTip = new() { InitialDelay = 400, ReshowDelay = 100, ShowAlways = true };
     private List<DeviceBattery> _visible = new();
     private int _hoverIndex = -1;
-    private Color _keyColor = Color.FromArgb(1, 1, 1);
     private bool _lightTheme;
+    private bool _useColorKey;
+    private Color _keyColor = Color.FromArgb(16, 16, 16);
 
     public WidgetForm(float scale)
     {
@@ -39,25 +49,31 @@ internal sealed class WidgetForm : Form
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
-                 ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
         Size = new Size(DesiredWidth, (int)(40 * scale));
-        ApplyTheme();
-        // Turn transparency on before the window exists, so WinForms never needs to rebuild its styles later.
-        SetBackgroundSample(null);
+        _lightTheme = IsTaskbarLight();
     }
 
-    public event EventHandler? RefreshRequested;
-    public event EventHandler? ExitRequested;
+    public event EventHandler<DeviceBattery?>? MenuRequested;
 
     /// <summary>Taskbar scale this widget was built for.</summary>
     public float TaskbarScale { get; }
 
     /// <summary>Width needed to show all visible devices (physical pixels).</summary>
-    public int DesiredWidth => (int)Math.Ceiling(Math.Max(1, _visible.Count) * CellWidth * TaskbarScale);
+    public int DesiredWidth
+    {
+        get
+        {
+            var n = Math.Max(1, _visible.Count);
+            return (int)Math.Ceiling((n * CellWidth + (n - 1) * CellSpacing) * TaskbarScale);
+        }
+    }
 
     // Never steal focus from the user's window, never show in Alt+Tab.
     protected override bool ShowWithoutActivation => true;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr GetParent(IntPtr window);
 
     protected override CreateParams CreateParams
     {
@@ -69,6 +85,7 @@ internal sealed class WidgetForm : Form
             const int WS_POPUP = unchecked((int)0x80000000);
             var cp = base.CreateParams;
             cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+            if (!_useColorKey) cp.ExStyle |= LayeredWindow.WS_EX_LAYERED;
 
             // Once the taskbar module has made us a child of the taskbar, keep it that way
             // if WinForms ever re-applies our styles.
@@ -81,111 +98,209 @@ internal sealed class WidgetForm : Form
         }
     }
 
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern IntPtr GetParent(IntPtr window);
-
+    // ---------------------------------------------------------------
+    // Public API used by BatbarContext
+    // ---------------------------------------------------------------
     public void SetDevices(IReadOnlyList<DeviceBattery> devices)
     {
         // Devices that are off are hidden; connected devices with an unreadable battery show "?".
         var visible = devices.Where(d => d.Connected).ToList();
 
-        // Repaint only when something visible changed (name, kind, percentage, charging).
+        // Redraw only when something visible changed (name, kind, percentage, charging).
         static string Key(DeviceBattery d) => $"{d.Id}|{d.Name}|{d.Kind}|{d.Percent}|{d.Charging}";
         if (visible.Select(Key).SequenceEqual(_visible.Select(Key))) return;
 
         _visible = visible;
         _hoverIndex = -1;
-        Invalidate();
+        Redraw();
     }
 
-    /// <summary>
-    /// Pixels painted with this color become transparent, so the taskbar shows through.
-    /// Using (almost) the taskbar's own color keeps anti-aliased edges looking right.
-    /// </summary>
+    /// <summary>Color under the widget, used only by the color-key fallback.</summary>
     public void SetBackgroundSample(Color? taskbarColor)
     {
         var c = taskbarColor ?? (_lightTheme ? Color.FromArgb(238, 238, 238) : Color.FromArgb(16, 16, 16));
-        // Avoid colliding with the colors we draw with (pure white/black text).
         if (c.ToArgb() == Color.White.ToArgb() || c.ToArgb() == Color.Black.ToArgb())
             c = Color.FromArgb(c.R ^ 1, c.G, c.B);
         _keyColor = c;
-        BackColor = c;
-        TransparencyKey = c;
-        Invalidate();
+        if (_useColorKey)
+        {
+            BackColor = c;
+            TransparencyKey = c;
+        }
+        Redraw();
     }
 
     public void ApplyTheme()
     {
         _lightTheme = IsTaskbarLight();
+        Redraw();
+    }
+
+    /// <summary>Draws the widget now (call after any change).</summary>
+    public void Redraw()
+    {
+        if (!IsHandleCreated || IsDisposed || ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
+
+        if (_useColorKey)
+        {
+            Invalidate();
+            return;
+        }
+
+        using var canvas = LayeredWindow.CreateCanvas(ClientSize.Width, ClientSize.Height);
+        using (var g = Graphics.FromImage(canvas))
+        {
+            // Alpha 1 (invisible) instead of 0: fully transparent pixels would let clicks fall through.
+            g.Clear(Color.FromArgb(1, 0, 0, 0));
+            DrawContent(g, TextRenderingHint.AntiAlias);
+        }
+
+        if (LayeredWindow.Update(Handle, canvas, out var error)) return;
+
+        // Windows refused per-pixel transparency here: switch to the color-key fallback.
+        Log.Warn($"Widget: UpdateLayeredWindow failed (error {error}), using color-key rendering");
+        _useColorKey = true;
+        BackColor = _keyColor;
+        TransparencyKey = _keyColor;
+        UpdateStyles();
         Invalidate();
     }
 
     // ---------------------------------------------------------------
-    // Painting
+    // Window events
     // ---------------------------------------------------------------
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        Redraw();
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        if (Visible) Redraw();
+    }
+
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        Redraw();
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
-        var g = e.Graphics;
-        g.Clear(_keyColor);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit; // grayscale: ClearType breaks on transparency
+        if (!_useColorKey) return; // layered mode: content is pushed by Redraw()
+        e.Graphics.Clear(_keyColor);
+        DrawContent(e.Graphics, TextRenderingHint.AntiAliasGridFit);
+    }
 
-        var cell = CellWidth * TaskbarScale;
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        if (_useColorKey) base.OnPaintBackground(e);
+    }
+
+    // ---------------------------------------------------------------
+    // Drawing
+    // ---------------------------------------------------------------
+    private void DrawContent(Graphics g, TextRenderingHint textHint)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        g.TextRenderingHint = textHint;
+
         if (_visible.Count == 0)
         {
-            DrawCell(g, new RectangleF(0, 0, cell, ClientSize.Height), null);
+            DrawCell(g, 0, null);
             return;
         }
 
         for (var i = 0; i < _visible.Count; i++)
-            DrawCell(g, new RectangleF(i * cell, 0, cell, ClientSize.Height), _visible[i]);
+            DrawCell(g, i, _visible[i]);
     }
 
-    private void DrawCell(Graphics g, RectangleF cell, DeviceBattery? device)
+    private RectangleF CellRect(int index)
     {
         var s = TaskbarScale;
-        var fg = _lightTheme ? Color.FromArgb(24, 24, 24) : Color.White;
-        var midY = cell.Height / 2;
+        return new RectangleF(index * (CellWidth + CellSpacing) * s, 0, CellWidth * s, ClientSize.Height);
+    }
 
-        // Left: device icon (Segoe MDL2 Assets glyphs, built into Windows 10/11).
-        using (var iconFont = new Font("Segoe MDL2 Assets", 18 * s, GraphicsUnit.Pixel))
-        using (var iconBrush = new SolidBrush(fg))
+    private void DrawCell(Graphics g, int index, DeviceBattery? device)
+    {
+        var s = TaskbarScale;
+        var cell = CellRect(index);
+        var fg = _lightTheme ? Color.FromArgb(230, 20, 20, 20) : Color.FromArgb(240, 255, 255, 255);
+        var muted = _lightTheme ? Color.FromArgb(140, 20, 20, 20) : Color.FromArgb(150, 255, 255, 255);
+        var level = LevelColor(device?.Percent);
+
+        // Hover: soft rounded highlight, like the taskbar's own buttons.
+        if (index == _hoverIndex && !_useColorKey)
+        {
+            var hover = RectangleF.Inflate(cell, 0, -HoverInsetY * s);
+            using var hoverBrush = new SolidBrush(_lightTheme ? Color.FromArgb(28, 0, 0, 0) : Color.FromArgb(26, 255, 255, 255));
+            using var path = RoundedRect(hover, 4 * s);
+            g.FillPath(hoverBrush, path);
+        }
+
+        // Left: device icon (Segoe MDL2 Assets, built into Windows 10/11), vertically centered.
+        var iconRect = new RectangleF(cell.X + PadX * s, 0, IconBox * s, cell.Height);
+        using (var iconFont = new Font("Segoe MDL2 Assets", IconGlyph * s, GraphicsUnit.Pixel))
+        using (var iconBrush = new SolidBrush(device is null ? muted : fg))
         using (var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
         {
-            var iconRect = new RectangleF(cell.X + CellPadding * s, 0, IconWidth * s, cell.Height);
             g.DrawString(Glyph(device?.Kind ?? DeviceKind.Unknown), iconFont, iconBrush, iconRect, center);
         }
 
-        var column = new RectangleF(cell.X + (CellPadding + IconWidth + CellPadding) * s, 0, ColumnWidth * s, cell.Height);
-        var level = LevelColor(device?.Percent);
-
-        // Right, top: small battery, centered in the column.
-        var body = new RectangleF(column.X + (column.Width - BatteryWidth * s) / 2 - 1 * s, midY - 12 * s,
-                                  BatteryWidth * s, BatteryHeight * s);
-        using (var pen = new Pen(fg, Math.Max(1, s)))
-        using (var fgBrush = new SolidBrush(fg))
-        {
-            g.DrawRectangle(pen, body.X, body.Y, body.Width, body.Height);
-            g.FillRectangle(fgBrush, body.Right + 0.5f * s, body.Y + 2 * s, 1.5f * s, body.Height - 4 * s);
-        }
-
-        if (device?.Percent is int percent)
-        {
-            var inner = RectangleF.Inflate(body, -1.5f * s, -1.5f * s);
-            inner.Width = Math.Max(1, inner.Width * Math.Clamp(percent, 0, 100) / 100f);
-            using var fill = new SolidBrush(level ?? fg);
-            g.FillRectangle(fill, inner);
-        }
-
-        // Right, bottom: bigger percentage.
+        // Right column: battery on top, percentage below, the pair centered vertically.
+        using var textFont = new Font("Segoe UI Semibold", TextSize * s, GraphicsUnit.Pixel);
         var text = device is null ? "–" : device.Percent is int p ? $"{p}%" : "?";
-        using (var font = new Font("Segoe UI", 14 * s, FontStyle.Bold, GraphicsUnit.Pixel))
-        using (var brush = new SolidBrush(level ?? fg))
-        using (var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Near })
+        var textSize = g.MeasureString(text, textFont, PointF.Empty, StringFormat.GenericTypographic);
+        var blockHeight = BatteryHeight * s + BatteryToText * s + textSize.Height;
+        var column = new RectangleF(iconRect.Right + IconToColumn * s, 0, ColumnWidth * s, cell.Height);
+        var top = (cell.Height - blockHeight) / 2;
+
+        // Battery: rounded outline + small terminal + rounded fill.
+        var body = new RectangleF(column.X + (column.Width - BatteryWidth * s) / 2 - 1 * s, top, BatteryWidth * s, BatteryHeight * s);
+        using (var pen = new Pen(device is null ? muted : fg, Math.Max(1f, 1.1f * s)))
+        using (var outline = RoundedRect(body, 2 * s))
+        using (var nub = new SolidBrush(device is null ? muted : fg))
         {
-            var textRect = new RectangleF(column.X - 4 * s, midY - 3 * s, column.Width + 8 * s, 18 * s);
-            g.DrawString(text, font, brush, textRect, center);
+            g.DrawPath(pen, outline);
+            g.FillRectangle(nub, body.Right + 1 * s, body.Y + body.Height * 0.3f, 1.6f * s, body.Height * 0.4f);
         }
+
+        if (device?.Percent is int percent && percent > 0)
+        {
+            var inner = RectangleF.Inflate(body, -2 * s, -2 * s);
+            inner.Width = Math.Max(1.5f * s, inner.Width * Math.Clamp(percent, 0, 100) / 100f);
+            using var fill = new SolidBrush(level ?? fg);
+            using var fillPath = RoundedRect(inner, 0.8f * s);
+            g.FillPath(fill, fillPath);
+        }
+
+        // Percentage, centered under the battery.
+        using (var brush = new SolidBrush(device is null ? muted : level ?? fg))
+        {
+            var x = column.X + (column.Width - textSize.Width) / 2;
+            var y = body.Bottom + BatteryToText * s;
+            g.DrawString(text, textFont, brush, x, y, StringFormat.GenericTypographic);
+        }
+    }
+
+    private static GraphicsPath RoundedRect(RectangleF r, float radius)
+    {
+        var d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
+        var path = new GraphicsPath();
+        if (d <= 0.5f)
+        {
+            path.AddRectangle(r);
+            return path;
+        }
+        path.AddArc(r.X, r.Y, d, d, 180, 90);
+        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        path.CloseFigure();
+        return path;
     }
 
     /// <summary>
@@ -195,7 +310,7 @@ internal sealed class WidgetForm : Form
     private Color? LevelColor(int? percent)
     {
         if (percent is not int p) return null;
-        var hue = 120.0 * Math.Clamp(p, 0, 100) / 100.0;   // 0 = red, 60 = yellow, 120 = green
+        var hue = 120.0 * Math.Clamp(p, 0, 100) / 100.0; // 0 = red, 60 = yellow, 120 = green
         return _lightTheme ? FromHsv(hue, 0.85, 0.70) : FromHsv(hue, 0.70, 0.95);
     }
 
@@ -236,9 +351,13 @@ internal sealed class WidgetForm : Form
     }
 
     // ---------------------------------------------------------------
-    // Mouse: tooltip on hover, menu on click
+    // Mouse: hover highlight + tooltip, menu on click
     // ---------------------------------------------------------------
-    private int IndexAt(int x) => (int)(x / (CellWidth * TaskbarScale));
+    private int IndexAt(int x)
+    {
+        var i = (int)(x / ((CellWidth + CellSpacing) * TaskbarScale));
+        return i >= 0 && i < Math.Max(1, _visible.Count) ? i : -1;
+    }
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
@@ -247,6 +366,15 @@ internal sealed class WidgetForm : Form
         if (index == _hoverIndex) return;
         _hoverIndex = index;
         _toolTip.SetToolTip(this, TooltipFor(index));
+        Redraw();
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        if (_hoverIndex == -1) return;
+        _hoverIndex = -1;
+        Redraw();
     }
 
     private string TooltipFor(int index)
@@ -256,8 +384,8 @@ internal sealed class WidgetForm : Form
         var battery = d.Percent is int p ? $"{p}%" : UiText.BatteryUnknown;
         var charging = d.Charging switch
         {
-            ChargingState.Charging => $" ({UiText.Charging})",
-            ChargingState.Full => $" ({UiText.Full})",
+            ChargingState.Charging => $" · {UiText.Charging}",
+            ChargingState.Full => $" · {UiText.Full}",
             _ => "",
         };
         return $"{d.Name}\n{battery}{charging}";
@@ -267,23 +395,8 @@ internal sealed class WidgetForm : Form
     {
         base.OnMouseUp(e);
         if (e.Button is not (MouseButtons.Left or MouseButtons.Right)) return;
-
         var index = IndexAt(e.X);
-        var menu = new ContextMenuStrip();
-        if (index >= 0 && index < _visible.Count)
-        {
-            menu.Items.Add(new ToolStripMenuItem(_visible[index].Name) { Enabled = false });
-            menu.Items.Add(new ToolStripSeparator());
-        }
-        menu.Items.Add(UiText.RefreshNow, null, (_, _) => RefreshRequested?.Invoke(this, EventArgs.Empty));
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(UiText.Exit, null, (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty));
-        menu.Closed += (_, _) =>
-        {
-            if (IsHandleCreated && !IsDisposed) BeginInvoke(new Action(menu.Dispose));
-            else menu.Dispose();
-        };
-        menu.Show(Cursor.Position);
+        MenuRequested?.Invoke(this, index >= 0 && index < _visible.Count ? _visible[index] : null);
     }
 
     protected override void Dispose(bool disposing)

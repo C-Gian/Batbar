@@ -12,7 +12,12 @@
     <AssemblyName>batbar</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>Assets\batbar.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\batbar.ico" LogicalName="batbar.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Batbar.Core\Batbar.Core.csproj" />
