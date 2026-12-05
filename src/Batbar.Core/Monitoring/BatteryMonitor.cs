@@ -13,7 +13,10 @@ namespace Batbar.Core.Monitoring;
 public sealed class BatteryMonitor : IDisposable
 {
     private static readonly TimeSpan ProviderTimeout = TimeSpan.FromSeconds(45);
-    private static readonly TimeSpan DeviceChangeDebounce = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan DeviceChangeDebounce = TimeSpan.FromSeconds(1);
+
+    /// <summary>How often the cheap "quick read" runs (devices turned on/off show up this fast).</summary>
+    public static readonly TimeSpan QuickInterval = TimeSpan.FromSeconds(3);
 
     private readonly IReadOnlyList<IBatteryProvider> _providers;
     private readonly Dictionary<IBatteryProvider, IReadOnlyList<DeviceBattery>> _lastByProvider = new();
@@ -22,6 +25,7 @@ public sealed class BatteryMonitor : IDisposable
     private readonly CancellationTokenSource _cts = new();
     private readonly object _lock = new();
     private Timer? _pollTimer;
+    private Timer? _quickTimer;
     private Timer? _debounceTimer;
 
     public BatteryMonitor(IEnumerable<IBatteryProvider> providers, TimeSpan interval)
@@ -43,37 +47,30 @@ public sealed class BatteryMonitor : IDisposable
     {
         DeviceList.Local.Changed += OnDeviceListChanged;
         _pollTimer = new Timer(_ => _ = RefreshAsync(), null, TimeSpan.Zero, Interval);
+        _quickTimer = new Timer(_ => _ = RefreshAsync(quick: true), null, QuickInterval, QuickInterval);
         Log.Info($"Monitor started: {string.Join(", ", _providers.Select(p => p.Name))}, every {Interval.TotalSeconds:0}s");
     }
 
-    /// <summary>Reads all providers now. Concurrent calls are merged into one.</summary>
-    public async Task RefreshAsync()
+    /// <summary>
+    /// Reads all providers now (quick = only the cheap checks). Concurrent calls are merged into one.
+    /// Results are published as soon as each provider answers: a slow provider never delays the others.
+    /// </summary>
+    public async Task RefreshAsync(bool quick = false)
     {
         if (_cts.IsCancellationRequested) return;
-        if (!await _refreshGate.WaitAsync(0)) return; // a refresh is already running
+        if (quick)
+        {
+            if (!await _refreshGate.WaitAsync(0)) return; // something is already running: skip this quick round
+        }
+        else
+        {
+            try { await _refreshGate.WaitAsync(_cts.Token); } // a full read always happens, after the current one
+            catch (OperationCanceledException) { return; }
+        }
 
         try
         {
-            await Task.WhenAll(_providers.Select(RunProviderAsync));
-
-            List<DeviceBattery> merged;
-            lock (_lock)
-            {
-                merged = _lastByProvider.Values.SelectMany(v => v)
-                    .GroupBy(d => d.Id).Select(g => g.First())
-                    .OrderBy(d => d.Kind).ThenBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase)
-                    .ToList();
-            }
-
-            Devices = merged;
-            try
-            {
-                Updated?.Invoke(this, merged);
-            }
-            catch (Exception ex)
-            {
-                Log.Error("Monitor: Updated handler failed", ex);
-            }
+            await Task.WhenAll(_providers.Select(p => RunProviderAsync(p, quick)));
         }
         finally
         {
@@ -81,25 +78,49 @@ public sealed class BatteryMonitor : IDisposable
         }
     }
 
-    private async Task RunProviderAsync(IBatteryProvider provider)
+    private void Publish()
+    {
+        List<DeviceBattery> merged;
+        lock (_lock)
+        {
+            merged = _lastByProvider.Values.SelectMany(v => v)
+                .GroupBy(d => d.Id).Select(g => g.First())
+                .OrderBy(d => d.Kind).ThenBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+        }
+
+        Devices = merged;
+        try
+        {
+            Updated?.Invoke(this, merged);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Monitor: Updated handler failed", ex);
+        }
+    }
+
+    private async Task RunProviderAsync(IBatteryProvider provider, bool quick)
     {
         // If the previous read of this provider is still stuck, don't pile up another one.
         lock (_lock)
         {
             if (_running.TryGetValue(provider, out var previous) && !previous.IsCompleted)
             {
-                Log.Warn($"Monitor: {provider.Name} still busy, skipping this round");
+                if (!quick) Log.Warn($"Monitor: {provider.Name} still busy, skipping this round");
                 return;
             }
         }
 
-        var task = Task.Run(() => provider.ReadAll(_cts.Token), _cts.Token);
+        var task = Task.Run(() => quick ? provider.QuickRead(_cts.Token) : provider.ReadAll(_cts.Token), _cts.Token);
         lock (_lock) _running[provider] = task;
 
         try
         {
             var devices = await task.WaitAsync(ProviderTimeout, _cts.Token);
+            if (devices is null) return; // no quick check for this provider: keep its last full result
             lock (_lock) _lastByProvider[provider] = devices;
+            Publish();
         }
         catch (TimeoutException)
         {
@@ -130,6 +151,7 @@ public sealed class BatteryMonitor : IDisposable
         DeviceList.Local.Changed -= OnDeviceListChanged;
         _cts.Cancel();
         _pollTimer?.Dispose();
+        _quickTimer?.Dispose();
         lock (_lock) _debounceTimer?.Dispose();
         foreach (var p in _providers)
         {

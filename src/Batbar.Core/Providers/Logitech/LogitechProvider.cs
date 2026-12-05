@@ -39,9 +39,20 @@ public sealed class LogitechProvider : IBatteryProvider
     private static readonly TimeSpan SleepGrace = TimeSpan.FromMinutes(15);
     private readonly ConcurrentDictionary<string, (DeviceBattery Reading, DateTime At)> _lastGood = new();
 
+    // Latest entry per receiver slot, used by quick reads.
+    private readonly ConcurrentDictionary<string, DeviceBattery> _lastEntry = new();
+
     public string Name => "Logitech HID++";
 
-    public IReadOnlyList<DeviceBattery> ReadAll(CancellationToken cancellationToken)
+    public IReadOnlyList<DeviceBattery> ReadAll(CancellationToken cancellationToken) => Read(quick: false, cancellationToken);
+
+    /// <summary>
+    /// Quick mode: headsets are re-read (one small request each), receiver slots are pinged only
+    /// for devices we know but that are currently off; everything else comes from the cache.
+    /// </summary>
+    public IReadOnlyList<DeviceBattery>? QuickRead(CancellationToken cancellationToken) => Read(quick: true, cancellationToken);
+
+    private IReadOnlyList<DeviceBattery> Read(bool quick, CancellationToken cancellationToken)
     {
         var result = new List<DeviceBattery>();
 
@@ -78,7 +89,7 @@ public sealed class LogitechProvider : IBatteryProvider
                 if (isGPro)
                     result.Add(ReadGProHeadset(channel, hid));
                 else
-                    result.AddRange(ReadHidpp20(channel, hid, cancellationToken));
+                    result.AddRange(ReadHidpp20(channel, hid, quick, cancellationToken));
             }
             catch (OperationCanceledException)
             {
@@ -128,7 +139,7 @@ public sealed class LogitechProvider : IBatteryProvider
     // ---------------------------------------------------------------
     // HID++ 2.0: receiver slots 1..6, or 0xFF for a device plugged in directly
     // ---------------------------------------------------------------
-    private IEnumerable<DeviceBattery> ReadHidpp20(HidppChannel channel, HidDevice hid, CancellationToken ct)
+    private IEnumerable<DeviceBattery> ReadHidpp20(HidppChannel channel, HidDevice hid, bool quick, CancellationToken ct)
     {
         var found = new List<DeviceBattery>();
         var isReceiver = (SafeProductName(hid) ?? "").Contains("Receiver", StringComparison.OrdinalIgnoreCase);
@@ -139,43 +150,66 @@ public sealed class LogitechProvider : IBatteryProvider
             ct.ThrowIfCancellationRequested();
             var slotKey = $"{hid.ProductID:X4}:{index}";
 
-            // Ping (IRoot function 1): only an awake HID++ 2.0 device answers.
-            var ping = channel.Request(index, 0x00, 1, PingTimeoutMs, 0x00, 0x00, 0x5A);
-            if (ping is null)
+            if (quick)
             {
-                if (_lastGood.TryGetValue(slotKey, out var last) && DateTime.UtcNow - last.At < SleepGrace)
+                // Unknown slot: only full reads look for new devices.
+                if (!_lastEntry.TryGetValue(slotKey, out var cachedEntry)) continue;
+                // Known and on: reuse the last reading, the next full read refreshes it.
+                if (cachedEntry.Connected)
                 {
-                    // Probably just asleep: keep the last reading.
-                    found.Add(last.Reading with { Detail = $"asleep, last reading {last.At.ToLocalTime():HH:mm}" });
+                    found.Add(cachedEntry);
+                    continue;
                 }
-                else if (_slots.TryGetValue(slotKey, out var known))
-                {
-                    // A device we knew is now off / out of range: report it as disconnected.
-                    found.Add(new DeviceBattery(Id(hid, index, known.Name), known.Name, known.Kind, null,
-                        ChargingState.Unknown, false, Name, "not answering"));
-                }
+                // Known but off: ping it, to notice quickly when it is turned on.
+            }
+
+            var entry = ReadSlot(channel, hid, index, slotKey);
+            if (entry is null)
+            {
+                _lastEntry.TryRemove(slotKey, out _);
                 continue;
             }
-
-            var slot = _slots.TryGetValue(slotKey, out var cached) ? cached : Discover(channel, index);
-            if (slot is null) continue;
-            _slots[slotKey] = slot;
-
-            var battery = ReadBattery(channel, index, slot, slotKey);
-            if (battery is null)
-            {
-                // Feature indexes may have changed (e.g. firmware update): rediscover next time.
-                _slots.TryRemove(slotKey, out _);
-            }
-
-            var entry = new DeviceBattery(Id(hid, index, slot.Name), slot.Name, slot.Kind,
-                battery?.Percent, battery?.Charging ?? ChargingState.Unknown, true, Name,
-                battery?.Detail ?? "battery not readable");
-            if (entry.Percent is not null) _lastGood[slotKey] = (entry, DateTime.UtcNow);
+            _lastEntry[slotKey] = entry;
             found.Add(entry);
         }
 
         return found;
+    }
+
+    private DeviceBattery? ReadSlot(HidppChannel channel, HidDevice hid, byte index, string slotKey)
+    {
+        // Ping (IRoot function 1): only an awake HID++ 2.0 device answers.
+        var ping = channel.Request(index, 0x00, 1, PingTimeoutMs, 0x00, 0x00, 0x5A);
+        if (ping is null)
+        {
+            if (_lastGood.TryGetValue(slotKey, out var last) && DateTime.UtcNow - last.At < SleepGrace)
+            {
+                // Probably just asleep: keep the last reading.
+                return last.Reading with { Detail = $"asleep, last reading {last.At.ToLocalTime():HH:mm}" };
+            }
+
+            // A device we knew is now off / out of range: report it as disconnected.
+            return _slots.TryGetValue(slotKey, out var known)
+                ? new DeviceBattery(Id(hid, index, known.Name), known.Name, known.Kind, null, ChargingState.Unknown, false, Name, "not answering")
+                : null;
+        }
+
+        var slot = _slots.TryGetValue(slotKey, out var cached) ? cached : Discover(channel, index);
+        if (slot is null) return null;
+        _slots[slotKey] = slot;
+
+        var battery = ReadBattery(channel, index, slot, slotKey);
+        if (battery is null)
+        {
+            // Feature indexes may have changed (e.g. firmware update): rediscover next time.
+            _slots.TryRemove(slotKey, out _);
+        }
+
+        var entry = new DeviceBattery(Id(hid, index, slot.Name), slot.Name, slot.Kind,
+            battery?.Percent, battery?.Charging ?? ChargingState.Unknown, true, Name,
+            battery?.Detail ?? "battery not readable");
+        if (entry.Percent is not null) _lastGood[slotKey] = (entry, DateTime.UtcNow);
+        return entry;
     }
 
     private static SlotInfo? Discover(HidppChannel channel, byte index)
