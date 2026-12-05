@@ -25,6 +25,9 @@ internal sealed class AppSettings
 
     public int LowBatteryThreshold { get; set; } = 15;
 
+    /// <summary>Look for a new version on GitHub at startup and twice a day, and notify.</summary>
+    public bool AutoUpdateCheck { get; set; } = true;
+
     /// <summary>"system", "en" or "it".</summary>
     public string Language { get; set; } = "system";
 

@@ -10,15 +10,28 @@ internal static class Program
     /// <summary>Signaled by "batbar.exe --exit" (used by the installer) to close the running batbar cleanly.</summary>
     internal const string ExitEventName = @"Local\batbar-exit";
 
+    /// <summary>Passed by the updater (and the setup after a silent update) to the new version.</summary>
+    internal const string AfterUpdateArg = "--after-update";
+
     [STAThread]
     private static int Main(string[] args)
     {
         if (args.Any(a => a.Equals("--exit", StringComparison.OrdinalIgnoreCase)))
             return RequestExitOfRunningInstance();
 
-        // Only one batbar at a time.
-        using var mutex = new Mutex(true, MutexName, out var isFirst);
-        if (!isFirst) return 0;
+        // Only one batbar at a time. Right after an update the old version may still be closing: wait for it.
+        var afterUpdate = args.Any(a => a.Equals(AfterUpdateArg, StringComparison.OrdinalIgnoreCase));
+        using var mutex = new Mutex(false, MutexName);
+        bool owned;
+        try
+        {
+            owned = mutex.WaitOne(afterUpdate ? TimeSpan.FromSeconds(20) : TimeSpan.Zero);
+        }
+        catch (AbandonedMutexException)
+        {
+            owned = true; // the previous batbar ended without releasing it: it is ours now
+        }
+        if (!owned) return 0;
 
         Application.ThreadException += (_, e) => Log.Error("Unhandled UI exception", e.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Error("Unhandled exception", e.ExceptionObject as Exception);
@@ -33,7 +46,7 @@ internal static class Program
             return 0;
         }
 
-        Application.Run(new BatbarContext());
+        Application.Run(new BatbarContext(afterUpdate));
         Log.Info("batbar stopped");
         return 0;
     }

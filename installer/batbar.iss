@@ -64,12 +64,20 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchNow}"; Flags: nowait postinstall skipifsilent
+; In-app update: batbar runs this setup with /VERYSILENT /relaunch=1, then this starts the new version.
+Filename: "{app}\{#AppExe}"; Parameters: "--after-update"; Flags: nowait; Check: ShouldRelaunch
 
 [UninstallRun]
 ; Close the running batbar cleanly (it gives the taskbar space back) before removing files.
 Filename: "{app}\{#AppExe}"; Parameters: "--exit"; Flags: runhidden waituntilterminated; RunOnceId: "ExitBatbar"
 
 [Code]
+// True when started by batbar's in-app updater ("/relaunch=1").
+function ShouldRelaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
+end;
+
 // Before installing/updating: close the running batbar cleanly.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var

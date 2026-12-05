@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using Batbar.App.Settings;
 using Batbar.App.UI;
+using Batbar.App.Update;
 using Batbar.Core.Diagnostics;
 using Batbar.Core.Models;
 using Batbar.Core.Monitoring;
@@ -33,8 +34,13 @@ internal sealed class BatbarContext : ApplicationContext
     private bool _dialogOpen;
     private readonly EventWaitHandle _exitEvent = new(false, EventResetMode.AutoReset, Program.ExitEventName);
     private readonly RegisteredWaitHandle _exitWait;
+    private readonly System.Windows.Forms.Timer _updateTimer = new();
+    private UpdateInfo? _availableUpdate;
+    private Version? _notifiedUpdate;
+    private bool _updateBalloonShown;
+    private bool _checkingUpdates;
 
-    public BatbarContext()
+    public BatbarContext(bool afterUpdate = false)
     {
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         Loc.Language = _settings.Language;
@@ -68,6 +74,24 @@ internal sealed class BatbarContext : ApplicationContext
         {
             if (e.Button == MouseButtons.Left) OpenTrayMenu();
         };
+        _trayIcon.BalloonTipClicked += (_, _) =>
+        {
+            if (_updateBalloonShown && _availableUpdate is not null) OpenUpdateDialog(_availableUpdate);
+        };
+        _trayIcon.BalloonTipClosed += (_, _) => _updateBalloonShown = false;
+
+        // Updates: clean leftovers, then a quiet check 1 minute after start and every 12 hours.
+        Updater.CleanUp();
+        if (afterUpdate)
+            ShowBalloon(5000, "batbar", Loc.T("UpdatedTo", Updater.Current), ToolTipIcon.Info);
+        _updateTimer.Interval = (int)TimeSpan.FromMinutes(1).TotalMilliseconds;
+        _updateTimer.Tick += (_, _) =>
+        {
+            _updateTimer.Interval = (int)TimeSpan.FromHours(12).TotalMilliseconds;
+            Updater.CleanUp(); // the setup of a just-finished update has exited by now
+            if (_settings.AutoUpdateCheck) _ = CheckForUpdatesAsync(manual: false);
+        };
+        _updateTimer.Start();
 
         // "batbar.exe --exit" (installer / uninstaller) asks us to close cleanly.
         _exitWait = ThreadPool.RegisterWaitForSingleObject(_exitEvent,
@@ -112,7 +136,7 @@ internal sealed class BatbarContext : ApplicationContext
             if (_settings.Hidden.ContainsKey(d.Id) || !_lowBatteryAlerted.Add(d.Id)) continue;
 
             var name = _settings.CustomNames.TryGetValue(d.Id, out var custom) ? custom : d.Name;
-            _trayIcon.ShowBalloonTip(8000, Loc.T("LowBatteryTitle"), Loc.T("LowBatteryText", name, percent), ToolTipIcon.Warning);
+            ShowBalloon(8000, Loc.T("LowBatteryTitle"), Loc.T("LowBatteryText", name, percent), ToolTipIcon.Warning);
             Log.Info($"Low battery alert: {name} {percent}%");
         }
     }
@@ -200,6 +224,14 @@ internal sealed class BatbarContext : ApplicationContext
         });
         menu.Items.Add(Loc.T("Settings"), null, (_, _) => OpenSettings());
 
+        if (_availableUpdate is { } update)
+            menu.Items.Add(new ToolStripMenuItem(Loc.T("UpdateAvailableMenu", update.Version), null, (_, _) => OpenUpdateDialog(update))
+            {
+                Font = new Font(menu.Font, FontStyle.Bold),
+            });
+        else
+            menu.Items.Add(Loc.T("CheckUpdates"), null, (_, _) => _ = CheckForUpdatesAsync(manual: true));
+
         var diagnostics = new ToolStripMenuItem(Loc.T("Diagnostics"));
         menu.Items.Add(diagnostics);
         diagnostics.DropDownItems.Add(Loc.T("CopyReport"), null, (_, _) => CopyReport());
@@ -260,6 +292,81 @@ internal sealed class BatbarContext : ApplicationContext
         }
     }
 
+    // ---------------------------------------------------------------
+    // Updates
+    // ---------------------------------------------------------------
+    private void ShowBalloon(int timeoutMs, string title, string text, ToolTipIcon icon, bool isUpdate = false)
+    {
+        _updateBalloonShown = isUpdate;
+        _trayIcon.ShowBalloonTip(timeoutMs, title, text, icon);
+    }
+
+    /// <summary>
+    /// Manual check: opens the update window, or says "up to date" / "cannot check".
+    /// Automatic check: only a notification, once per new version.
+    /// </summary>
+    private async Task CheckForUpdatesAsync(bool manual)
+    {
+        if (_checkingUpdates) return;
+        if (Updater.IsDevelopmentBuild)
+        {
+            if (manual) ShowBalloon(4000, "batbar", Loc.T("DevBuild"), ToolTipIcon.Info);
+            return;
+        }
+
+        _checkingUpdates = true;
+        try
+        {
+            var update = await Updater.CheckAsync(CancellationToken.None);
+            _availableUpdate = update;
+            if (update is null)
+            {
+                Log.Info($"Update check: up to date ({Updater.Current})");
+                if (manual) ShowBalloon(4000, "batbar", Loc.T("UpToDate", Updater.Current), ToolTipIcon.Info);
+                return;
+            }
+
+            Log.Info($"Update check: {update.Version} available (current {Updater.Current})");
+            if (manual)
+            {
+                OpenUpdateDialog(update);
+            }
+            else if (_notifiedUpdate != update.Version)
+            {
+                _notifiedUpdate = update.Version;
+                ShowBalloon(10000, Loc.T("UpdateBalloonTitle"), Loc.T("UpdateBalloonText", update.Version), ToolTipIcon.Info, isUpdate: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Update check failed", ex);
+            if (manual) ShowBalloon(4000, "batbar", Loc.T("UpdateCheckFailed"), ToolTipIcon.Warning);
+        }
+        finally
+        {
+            _checkingUpdates = false;
+        }
+    }
+
+    private void OpenUpdateDialog(UpdateInfo update)
+    {
+        if (_dialogOpen) return;
+        _dialogOpen = true;
+        try
+        {
+            using var dialog = new UpdateDialog(update);
+            if (dialog.ShowDialog() != DialogResult.OK) return;
+        }
+        finally
+        {
+            _dialogOpen = false;
+        }
+
+        // The new version is being installed and will start by itself.
+        Log.Info($"Exiting for the update to {update.Version}");
+        ExitThread();
+    }
+
     private void CopyReport()
     {
         var sb = new StringBuilder();
@@ -272,7 +379,7 @@ internal sealed class BatbarContext : ApplicationContext
         try
         {
             Clipboard.SetText(sb.ToString());
-            _trayIcon.ShowBalloonTip(3000, "batbar", Loc.T("ReportCopied"), ToolTipIcon.Info);
+            ShowBalloon(3000, "batbar", Loc.T("ReportCopied"), ToolTipIcon.Info);
         }
         catch (Exception ex)
         {
@@ -381,6 +488,7 @@ internal sealed class BatbarContext : ApplicationContext
     {
         _exitWait.Unregister(null);
         _keeper.Stop();
+        _updateTimer.Stop();
         _trayIcon.Visible = false;
         _trayIcon.Dispose();
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
@@ -394,6 +502,7 @@ internal sealed class BatbarContext : ApplicationContext
         if (disposing)
         {
             _keeper.Dispose();
+            _updateTimer.Dispose();
             _exitEvent.Dispose();
         }
         base.Dispose(disposing);

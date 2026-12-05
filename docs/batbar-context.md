@@ -65,6 +65,17 @@ Low battery alert: Windows notification once per discharge, re-armed after charg
 - Starts automatically at login (registry key `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, no admin rights needed).
 - Toggle from the menu.
 
+### In-app updates
+- Menu item **Check for updates**: if GitHub Releases has a newer version, a window shows the new version and the changelog (every version being skipped), with **Update now** / **Later**.
+- **Update now** downloads and installs in the background and batbar restarts by itself: the user sees no installer and no downloaded files (they go to `%TEMP%\batbar-update` and are deleted).
+  - Installed copy: runs the new setup with `/VERYSILENT /relaunch=1`; the setup closes batbar (`--exit`), replaces the exe and starts it with `--after-update`. Settings are untouched (`%AppData%`).
+  - Portable copy: renames the running exe to `.old`, puts the new one in place and restarts.
+  - Integrity: file size and the SHA-256 digest GitHub publishes for each asset.
+- Automatic check 1 minute after start and every 12 hours (setting, on by default): a notification, once per version; clicking it opens the update window.
+- Changelog source: `CHANGELOG.md`; `release.yml` puts the version's section in the release notes (the app shows the part before `---`).
+- Development builds are version 0.0.0 and never update.
+- Chosen over Velopack/Squirrel: keeps the existing Inno Setup installer (no migration for installed copies), no extra tooling in CI.
+
 ### Fallback
 - If taskbar embedding fails (e.g. after a Windows 11 update), the app shows **one notification-area icon per device** (colored battery with the number), so it stays usable.
 
@@ -107,6 +118,8 @@ The goal is to support **any wireless device** (Bluetooth or USB receiver, any b
 5. **Windows 11 support**.
 6. **More providers** (DualSense, Xbox, Razer, SteelSeries, Corsair, HyperX…).
 7. Extras: low battery notifications, charge history, other ideas.
+
+Done outside the numbered phases: **in-app updates** (v0.2.0, see Functional requirements).
 
 ## My devices
 - Logitech **G305** mouse via **Lightspeed receiver** (USB `046D:C53F`).

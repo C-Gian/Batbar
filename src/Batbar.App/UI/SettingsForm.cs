@@ -10,6 +10,7 @@ internal sealed class SettingsForm : Form
     private readonly FlatComboBox _interval = new() { Width = 180 };
     private readonly FlatComboBox _language = new() { Width = 180 };
     private readonly FlatCheckBox _autoStart = new();
+    private readonly FlatCheckBox _autoUpdate = new();
     private readonly FlatCheckBox _showOff = new();
     private readonly FlatCheckBox _alert = new();
     private readonly FlatComboBox _threshold = new() { Width = 180 };
@@ -31,6 +32,9 @@ internal sealed class SettingsForm : Form
         _autoStart.Text = Loc.T("StartWithWindows");
         _autoStart.Checked = AutoStart.IsEnabled;
         AddWide(layout, _autoStart);
+        _autoUpdate.Text = Loc.T("AutoUpdateCheck");
+        _autoUpdate.Checked = settings.AutoUpdateCheck;
+        AddWide(layout, _autoUpdate);
 
         foreach (var seconds in AppSettings.RefreshChoices) _interval.Items.Add(IntervalText(seconds));
         var intervalIndex = Array.IndexOf(AppSettings.RefreshChoices, settings.RefreshSeconds);
@@ -80,6 +84,7 @@ internal sealed class SettingsForm : Form
         settings.RefreshSeconds = AppSettings.RefreshChoices[Math.Max(0, _interval.SelectedIndex)];
         settings.Language = Loc.Languages[Math.Max(0, _language.SelectedIndex)].Code;
         settings.ShowDisconnected = _showOff.Checked;
+        settings.AutoUpdateCheck = _autoUpdate.Checked;
         settings.LowBatteryAlert = _alert.Checked;
         settings.LowBatteryThreshold = ThresholdChoices[Math.Max(0, _threshold.SelectedIndex)];
         if (_autoStart.Checked != AutoStart.IsEnabled) AutoStart.Set(_autoStart.Checked);

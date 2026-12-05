@@ -7,6 +7,7 @@ Requirements, constraints and roadmap: [`docs/batbar-context.md`](docs/batbar-co
 Download **batbar-setup-x.y.z.exe** from [Releases](https://github.com/C-Gian/Batbar/releases/latest) and run it.
 No administrator rights and no .NET installation needed. The installer can enable "Start batbar when Windows starts".
 Windows may show *"Windows protected your PC"* because the app is not code-signed: click **More info → Run anyway**.
+After that, batbar updates itself: menu → **Check for updates** (it also checks on its own and notifies you).
 
 ## Requirements (for development)
 - Windows 10 or 11
@@ -58,5 +59,7 @@ assets/icon-source.png      icon artwork; tools/build_icon.py builds the .ico
 ```
 
 ## Releasing
-Push a tag like `v0.2.0` (or run the *release* workflow by hand): GitHub builds `batbar-setup-0.2.0.exe`
-and a portable `batbar-0.2.0-portable.exe` and attaches them to a GitHub Release.
+1. Add a `## x.y.z` section to [`CHANGELOG.md`](CHANGELOG.md): it becomes the release notes and the "What's new" text in the app's update window.
+2. Run the *release* workflow with that version (or push a tag like `v0.2.0`): GitHub builds `batbar-setup-x.y.z.exe`
+   and a portable `batbar-x.y.z-portable.exe` and attaches them to a GitHub Release.
+3. Installed copies find it with **Check for updates** (or the automatic check) and update themselves.

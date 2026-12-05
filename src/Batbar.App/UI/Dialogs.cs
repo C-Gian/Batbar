@@ -35,6 +35,9 @@ internal sealed record Palette(
 /// <summary>Shared look for batbar's small windows: one palette for every control, dark title bar in dark mode.</summary>
 internal static class DialogStyle
 {
+    /// <summary>Button.Tag value that marks the main (accent) button when it does not close the window.</summary>
+    public const string PrimaryTag = "primary";
+
     [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
@@ -71,7 +74,7 @@ internal static class DialogStyle
             switch (c)
             {
                 case Button b:
-                    var primary = b.DialogResult == DialogResult.OK;
+                    var primary = b.DialogResult == DialogResult.OK || Equals(b.Tag, PrimaryTag);
                     b.FlatStyle = FlatStyle.Flat;
                     b.UseVisualStyleBackColor = false;
                     b.BackColor = primary ? p.Accent : p.Surface;

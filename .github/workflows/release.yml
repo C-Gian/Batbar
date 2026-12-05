@@ -58,9 +58,20 @@ jobs:
           $v = "${{ steps.version.outputs.value }}"
           $tag = "v$v"
           Copy-Item publish\batbar.exe "dist\batbar-$v-portable.exe"
+          # Release notes = this version's section of CHANGELOG.md, then the install hint after "---"
+          # (the app's update window shows only the part before "---").
+          $lines = Get-Content CHANGELOG.md
+          $start = [Array]::FindIndex($lines, [Predicate[string]]{ param($l) $l -match "^## $([regex]::Escape($v))\s*$" })
+          $section = @()
+          if ($start -ge 0) {
+            for ($i = $start + 1; $i -lt $lines.Count -and $lines[$i] -notmatch '^## '; $i++) { $section += $lines[$i] }
+          }
+          $notes = (($section -join "`n").Trim()) + "`n`n---`nDownload **batbar-setup-$v.exe** and run it (already installed? update from batbar's menu instead). Windows may show 'Windows protected your PC': click *More info* → *Run anyway* (the app is not code-signed)."
+          Set-Content -Path release-notes.md -Value $notes -Encoding utf8
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag dist\* --clobber
+            gh release edit $tag --notes-file release-notes.md
           } else {
-            gh release create $tag dist\* --title "batbar $v" --notes "Download **batbar-setup-$v.exe** and run it. Windows may show 'Windows protected your PC': click *More info* → *Run anyway* (the app is not code-signed)."
+            gh release create $tag dist\* --title "batbar $v" --notes-file release-notes.md
           }
