@@ -1,0 +1,97 @@
+# batbar — Project context
+
+## What it is
+A personal Windows app that shows, **inside the taskbar**, the battery level of the wireless devices connected to the PC (mice, keyboards, headsets, controllers…).
+It replaces Bluetooth Battery Monitor, whose free tier handles only one device. Personal use: no public distribution, no licensing, no accounts.
+
+## Operating system
+- Main PC: **Windows 10** (desktop, **no Bluetooth**).
+- Goal: work on both **Windows 10** and **Windows 11**.
+
+## Functional requirements
+
+### Taskbar display
+- The widget is **embedded in the taskbar**, in the space left of the notification area (icons near the clock), like TrafficMonitor and Bluetooth Battery Monitor do.
+- **One rectangle per device**, side by side.
+- Layout of each rectangle:
+  ```
+  ┌───────────────────┐
+  │        │ [▮▮▮▯]   │
+  │  ICON  │          │
+  │        │   78%    │
+  └───────────────────┘
+  ```
+  - **Left**: device type icon (mouse, keyboard, headset, controller, generic).
+  - **Right, top**: battery icon filled in proportion to the charge, colored by charge level.
+  - **Right, bottom**: percentage, text colored by charge level.
+- Default colors (configurable thresholds):
+  - > 50% → green
+  - 21–50% → yellow/orange
+  - ≤ 20% → red
+- Must adapt to: light/dark taskbar theme, DPI scaling (100%, 125%, 150%…), taskbar height.
+- Device connected but battery unreadable → show "?" instead of the percentage.
+
+### Click menu
+Clicking a rectangle opens a menu for that device. Initial options (extensible):
+- Rename device (custom name)
+- Change icon
+- Hide this device
+- Low battery notification (on/off + threshold)
+- Refresh now
+- General settings (color thresholds, refresh interval, start with Windows, language)
+- Exit
+
+### Localization
+- All UI text (menus, settings, notifications) is localizable. **English is the default**, **Italian** is the first translation.
+- Language follows the Windows UI language by default, overridable in settings.
+- Implementation: .NET `.resx` resource files (`Strings.resx` + `Strings.it.resx`); no hard-coded UI strings.
+
+### Start with Windows
+- Starts automatically at login (registry key `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, no admin rights needed).
+- Toggle from the menu.
+
+### Fallback
+- If taskbar embedding fails (e.g. after a Windows 11 update), the app shows **one notification-area icon per device** (colored battery with the number), so it stays usable.
+
+## Known technical constraints
+1. **No official API** to put custom content in the taskbar. The technique used by existing apps: create a borderless window and make it a "child" of the taskbar (Win32 `SetParent` on the `Shell_TrayWnd` window), then carve out space for it.
+   - **Windows 10**: stable technique (shrink the task buttons area).
+   - **Windows 11**: rewritten taskbar; the window is placed in free space. More fragile, may break with updates → isolated in its own module and treated as the delicate part of the project.
+   - Open source reference: **TrafficMonitor** (GitHub: `zhongyang219/TrafficMonitor`), which does this on both systems.
+2. **Not every device reports its battery to Windows**:
+   - Bluetooth Low Energy (GATT Battery Service 0x180F) → usually yes.
+   - Classic Bluetooth (e.g. headsets) → often yes, through a device property exposed by Windows.
+   - Devices with a proprietary USB receiver (Logitech Unifying/Lightspeed, many gaming headsets) → Windows does not see them as Bluetooth; the battery is read by talking directly to the receiver with the vendor's protocol.
+     - **There is no universal method** for USB receivers: every vendor has its own protocol (often different even between a mouse and a headset of the same brand). Commercial apps also support only a list of brands/models.
+     - **Logitech**: **HID++ 2.0** protocol (battery features 0x1000 / 0x1001 / 0x1004). **First one to implement**, since the owner's devices are Logitech.
+     - Open source references: **LGSTrayBattery** (C#, Windows), **Solaar** (mice/keyboards), **HeadsetControl** (headsets).
+
+## Architecture: battery providers
+The goal is to support **any wireless device** (Bluetooth or USB receiver, any brand). Since there is no single language for all of them, the app is split like this:
+- **Common interface `IBatteryProvider`**: each provider finds "its" devices and reads their battery, always returning the same data shape (name, device type, percentage or "unknown", charging yes/no, connected yes/no).
+- **Generic Bluetooth provider** (standard, works for every brand): Windows battery property + GATT Battery Service.
+- **One provider per USB receiver family**: starting with **Logitech (HID++)**; other brands (e.g. Razer, SteelSeries, Corsair, HyperX) are added when needed, using HeadsetControl, OpenRazer, etc. as references.
+- The widget and the menu do not know which provider the data comes from: adding a new brand = adding a provider, without touching the rest.
+- A device no provider supports does not appear (or shows "?" if added manually).
+
+## Stack
+- **C# / .NET 8**, Windows desktop app (target `net8.0-windows10.0.19041.0` to access Windows WinRT APIs).
+- Battery reading: separate providers (see Architecture). Logitech: **HID++** over USB receivers. Bluetooth: WinRT `Windows.Devices.Bluetooth` / `Windows.Devices.Enumeration` + PnP properties.
+- Widget rendering: custom Win32 window (interop with `user32.dll`), icons and battery drawn manually.
+- Settings stored as JSON in `%AppData%\batbar\settings.json`.
+- Repo language (code, comments, commits, docs): **English**.
+- Workflow: Claude commits directly to `main`; the owner pulls and tests on their PC.
+- Editor: Visual Studio / VS Code.
+
+## Roadmap
+0. **Device check**: small console app that lists connected devices and the battery it can read. Tells us right away which devices work.
+1. **Taskbar widget on Windows 10** with real data.
+2. **Menu, settings, start with Windows, localization (EN + IT)**.
+3. **Fallback with notification-area icons**.
+4. **Windows 11 support**.
+5. Extras: low battery notifications, charge history, more providers, other ideas.
+
+## My devices
+- Logitech mouse (model to be confirmed), USB receiver.
+- Logitech headset (model to be confirmed), USB receiver.
+- The desktop PC has no Bluetooth: every device goes through USB receivers.
