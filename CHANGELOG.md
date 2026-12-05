@@ -3,6 +3,9 @@
 Each version's section becomes its GitHub Release notes and is shown in the app's update window.
 Write it for users, one short line per change.
 
+## 0.2.1
+- Test release for the new in-app update: no other changes.
+
 ## 0.2.0
 - New: update batbar from the menu. "Check for updates" shows what's new and installs the new version in the background, then batbar restarts by itself.
 - New: batbar checks for updates on its own (you can turn this off in Settings) and tells you with a notification.
