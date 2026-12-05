@@ -31,6 +31,18 @@ It replaces Bluetooth Battery Monitor, whose free tier handles only one device. 
 - Must adapt to: light/dark taskbar theme, DPI scaling (100%, 125%, 150%…), taskbar height.
 - Device connected but battery unreadable → show "?" instead of the percentage.
 
+### Robustness and device coverage
+The app must keep working well **on any PC with any wireless device**, not only on the owner's setup.
+- **Coverage, widest possible** (a universal method does not exist, so coverage grows by providers):
+  1. **Generic Bluetooth** (classic + LE + Windows battery property): covers every brand that follows the standard.
+  2. **Logitech HID++ generic**: every Logitech receiver (Lightspeed, Unifying, Bolt) and HID++ device, discovered through IRoot, not by a hard-coded model list. Known headset quirks (e.g. G PRO family) as small add-ons.
+  3. **Brand/ecosystem providers** added over time: Sony DualSense/DualShock, Xbox (XInput / wireless adapter), Razer, SteelSeries, Corsair, HyperX… (references: HeadsetControl, OpenRazer, Solaar).
+- **Never crash, never hang** because of a device: every provider call has a timeout and is isolated (an exception in one provider does not affect the others).
+- **Hot-plug**: devices appearing/disappearing (receiver unplugged, headset turned off, PC resumed from sleep) are picked up automatically, without restarting the app.
+- **Unknown or unreadable devices** are not silently lost: they show "?" in the widget (or are listed in settings as "battery not readable") so the user knows the app saw them.
+- **Coexists with vendor software** (G HUB, Synapse, iCUE…): HID interfaces are opened in shared mode and replies are matched by software id.
+- **Diagnostics**: a log file in `%AppData%\batbar\logs` and a "copy diagnostics" option, so a device that does not work can be added quickly.
+
 ### Click menu
 Clicking a rectangle opens a menu for that device. Initial options (extensible):
 - Rename device (custom name)
@@ -84,15 +96,16 @@ The goal is to support **any wireless device** (Bluetooth or USB receiver, any b
 - Editor: Visual Studio / VS Code.
 
 ## Roadmap
-0. **Device check**: small console app that lists connected devices and the battery it can read. Tells us right away which devices work.
-1. **Taskbar widget on Windows 10** with real data.
+0. **Device check** ✅ (done 2026-12-05): console probe. On the owner's PC: G305 via Lightspeed 90% (HID++ 0x1000), PRO X Wireless headset 51% (HID++ G PRO voltage).
+1. **Taskbar widget on Windows 10** with real data: `IBatteryProvider` core + Bluetooth and Logitech providers, polling + hot-plug, widget embedded in the taskbar.
 2. **Menu, settings, start with Windows, localization (EN + IT)**.
 3. **Fallback with notification-area icons**.
 4. **Windows 11 support**.
-5. Extras: low battery notifications, charge history, more providers, other ideas.
+5. **More providers** (DualSense, Xbox, Razer, SteelSeries, Corsair, HyperX…).
+6. Extras: low battery notifications, charge history, other ideas.
 
 ## My devices
-- Logitech mouse (model to be confirmed) via **Lightspeed receiver** (USB `046D:C53F`).
+- Logitech **G305** mouse via **Lightspeed receiver** (USB `046D:C53F`).
 - **Logitech PRO X Wireless** headset, USB receiver (`046D:0ABA`, HID++ interface on usage page `0xFF43`).
 - Also connected (candidates for future providers): Sony **DualSense** controller (`054C:0CE6`), an Xbox 360-compatible pad (`045E:028E`, readable via XInput if wireless).
 - The desktop PC has no Bluetooth: every device goes through USB receivers.
