@@ -1,27 +1,29 @@
 # batbar
 
-Programma personale per Windows 10/11 che mostra nella barra delle applicazioni la batteria dei dispositivi wireless.
-Requisiti, vincoli e roadmap: [`docs/batbar-contesto.md`](docs/batbar-contesto.md).
+A personal Windows 10/11 app that shows the battery level of wireless devices right in the taskbar.
+Requirements, constraints and roadmap: [`docs/batbar-context.md`](docs/batbar-context.md).
 
-## Requisiti
-- Windows 10 o 11
-- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) (verifica con `dotnet --version`)
+## Requirements
+- Windows 10 or 11
+- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) (check with `dotnet --version`)
 
-## Fase 0: verifica dispositivi
-Collega e accendi i tuoi dispositivi wireless, poi dalla cartella della repo:
+## Phase 0: device check
+Turn on and connect your wireless devices, then from the repo folder:
 
 ```
 dotnet run --project src/Batbar.Probe
 ```
 
-Il programma elenca i dispositivi e la batteria che riesce a leggere, in tre sezioni:
-1. batteria già nota a Windows (la stessa di Impostazioni > Bluetooth);
-2. dispositivi Bluetooth classici associati e se sono connessi;
-3. dispositivi Bluetooth LE associati, con lettura diretta della batteria (GATT).
+The probe lists devices and the battery it can read, in these sections:
+0. the PC's Bluetooth radio;
+1. battery already known to Windows (same as Settings > Bluetooth);
+2. paired classic Bluetooth devices and whether they are connected;
+3. paired Bluetooth LE devices, with a direct battery read (GATT);
+4. USB input devices (HID) grouped by vendor/product, to identify proprietary receivers.
 
-## Struttura
+## Layout
 ```
 Batbar.sln
-docs/batbar-contesto.md      contesto del progetto (fonte di verità)
-src/Batbar.Probe/            fase 0: programma da console di verifica
+docs/batbar-context.md      project context (source of truth)
+src/Batbar.Probe/           phase 0: console device check
 ```

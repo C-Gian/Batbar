@@ -1,37 +1,39 @@
-// Fase 0 di batbar: elenca i dispositivi e prova a leggerne la batteria in 3 modi.
+// batbar phase 0: lists devices and tries to read their battery in several ways.
+using System.Text.RegularExpressions;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
-using System.Text.RegularExpressions;
 using Windows.Devices.Enumeration;
 using Windows.Devices.Radios;
 using Windows.Storage.Streams;
 
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 
-// Proprietà in cui Windows scrive la batteria che conosce già
-// (è lo stesso numero che vedi in Impostazioni > Bluetooth e altri dispositivi).
+// Device property where Windows stores the battery level it already knows
+// (the same number shown in Settings > Bluetooth & other devices).
 const string BatteryProperty = "{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2";
 var timeout = TimeSpan.FromSeconds(8);
 
 // ---------------------------------------------------------------
-// 0) C'è una radio Bluetooth ed è accesa?
-Console.WriteLine("=== 0) Radio Bluetooth del PC ===");
+// 0) Is there a Bluetooth radio, and is it on?
+// ---------------------------------------------------------------
+Console.WriteLine("=== 0) PC Bluetooth radio ===");
 try
 {
     var radios = await Radio.GetRadiosAsync().AsTask().WaitAsync(timeout);
     var bt = radios.Where(r => r.Kind == RadioKind.Bluetooth).ToList();
-    if (bt.Count == 0) Console.WriteLine("  (nessuna radio Bluetooth trovata)");
-    foreach (var r in bt) Console.WriteLine($"  {r.Name,-40} {(r.State == RadioState.On ? "accesa" : r.State.ToString())}");
+    if (bt.Count == 0) Console.WriteLine("  (no Bluetooth radio found)");
+    foreach (var r in bt) Console.WriteLine($"  {r.Name,-40} {r.State}");
 }
 catch (Exception ex)
 {
-    Console.WriteLine($"  ERRORE: {ex.Message}");
+    Console.WriteLine($"  ERROR: {ex.Message}");
 }
-Console.WriteLine();
 
-// 1) Batteria "pubblicata" da Windows sui dispositivi PnP
 // ---------------------------------------------------------------
-Console.WriteLine("=== 1) Batteria nota a Windows (proprietà del dispositivo) ===");
+// 1) Battery published by Windows on PnP devices
+// ---------------------------------------------------------------
+Console.WriteLine();
+Console.WriteLine("=== 1) Battery known to Windows (device property) ===");
 try
 {
     var all = await DeviceInformation
@@ -47,56 +49,56 @@ try
             found++;
         }
     }
-    if (found == 0) Console.WriteLine("  (nessun dispositivo con batteria pubblicata)");
+    if (found == 0) Console.WriteLine("  (no device with a published battery level)");
 }
 catch (Exception ex)
 {
-    Console.WriteLine($"  ERRORE: {ex.Message}");
+    Console.WriteLine($"  ERROR: {ex.Message}");
 }
 
 // ---------------------------------------------------------------
-// 2) Dispositivi Bluetooth classici associati
+// 2) Paired classic Bluetooth devices
 // ---------------------------------------------------------------
 Console.WriteLine();
-Console.WriteLine("=== 2) Bluetooth classico associati ===");
+Console.WriteLine("=== 2) Paired classic Bluetooth devices ===");
 try
 {
     var classic = await DeviceInformation
         .FindAllAsync(BluetoothDevice.GetDeviceSelectorFromPairingState(true))
         .AsTask().WaitAsync(timeout);
 
-    if (classic.Count == 0) Console.WriteLine("  (nessuno)");
+    if (classic.Count == 0) Console.WriteLine("  (none)");
     foreach (var d in classic)
     {
         try
         {
             using var dev = await BluetoothDevice.FromIdAsync(d.Id).AsTask().WaitAsync(timeout);
-            var stato = dev is null ? "non accessibile" : Stato(dev.ConnectionStatus);
-            Console.WriteLine($"  {d.Name,-40} {stato}");
+            var status = dev is null ? "not accessible" : Describe(dev.ConnectionStatus);
+            Console.WriteLine($"  {d.Name,-40} {status}");
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"  {d.Name,-40} ERRORE: {ex.Message}");
+            Console.WriteLine($"  {d.Name,-40} ERROR: {ex.Message}");
         }
     }
 }
 catch (Exception ex)
 {
-    Console.WriteLine($"  ERRORE: {ex.Message}");
+    Console.WriteLine($"  ERROR: {ex.Message}");
 }
 
 // ---------------------------------------------------------------
-// 3) Bluetooth Low Energy associati: chiedo la batteria al dispositivo (GATT 0x180F)
+// 3) Paired Bluetooth LE devices: ask the device directly (GATT 0x180F)
 // ---------------------------------------------------------------
 Console.WriteLine();
-Console.WriteLine("=== 3) Bluetooth LE associati (lettura diretta GATT) ===");
+Console.WriteLine("=== 3) Paired Bluetooth LE devices (direct GATT read) ===");
 try
 {
     var le = await DeviceInformation
         .FindAllAsync(BluetoothLEDevice.GetDeviceSelectorFromPairingState(true))
         .AsTask().WaitAsync(timeout);
 
-    if (le.Count == 0) Console.WriteLine("  (nessuno)");
+    if (le.Count == 0) Console.WriteLine("  (none)");
     foreach (var d in le)
     {
         try
@@ -104,30 +106,32 @@ try
             using var dev = await BluetoothLEDevice.FromIdAsync(d.Id).AsTask().WaitAsync(timeout);
             if (dev is null)
             {
-                Console.WriteLine($"  {d.Name,-40} non accessibile");
+                Console.WriteLine($"  {d.Name,-40} not accessible");
                 continue;
             }
             if (dev.ConnectionStatus != BluetoothConnectionStatus.Connected)
             {
-                Console.WriteLine($"  {d.Name,-40} {Stato(dev.ConnectionStatus)}");
+                Console.WriteLine($"  {d.Name,-40} {Describe(dev.ConnectionStatus)}");
                 continue;
             }
-            Console.WriteLine($"  {d.Name,-40} {await LeggiBatteriaGatt(dev)}");
+            Console.WriteLine($"  {d.Name,-40} {await ReadGattBattery(dev)}");
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"  {d.Name,-40} ERRORE: {ex.Message}");
+            Console.WriteLine($"  {d.Name,-40} ERROR: {ex.Message}");
         }
     }
 }
 catch (Exception ex)
 {
-    Console.WriteLine($"  ERRORE: {ex.Message}");
+    Console.WriteLine($"  ERROR: {ex.Message}");
 }
 
-// 4) Dispositivi USB di input (HID): qui compaiono i ricevitori USB proprietari
+// ---------------------------------------------------------------
+// 4) USB input devices (HID): proprietary USB receivers show up here
+// ---------------------------------------------------------------
 Console.WriteLine();
-Console.WriteLine("=== 4) Dispositivi USB di input (HID), raggruppati per produttore/modello ===");
+Console.WriteLine("=== 4) USB input devices (HID), grouped by vendor/product ===");
 try
 {
     const string hidSelector = "System.Devices.InterfaceClassGuid:=\"{4D1E55B2-F16F-11CF-88CB-001111000030}\"";
@@ -145,30 +149,30 @@ try
     {
         any = true;
         var names = string.Join(" | ", g.Select(x => x.Name).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().Take(3));
-        Console.WriteLine($"  VID {g.Key.Vid} PID {g.Key.Pid}  {Marca(g.Key.Vid),-12} {names}");
+        Console.WriteLine($"  VID {g.Key.Vid} PID {g.Key.Pid}  {Vendor(g.Key.Vid),-12} {names}");
     }
-    if (!any) Console.WriteLine("  (nessuno)");
+    if (!any) Console.WriteLine("  (none)");
 }
 catch (Exception ex)
 {
-    Console.WriteLine($"  ERRORE: {ex.Message}");
+    Console.WriteLine($"  ERROR: {ex.Message}");
 }
 
 Console.WriteLine();
-Console.WriteLine("Fatto. Premi Invio per chiudere.");
+Console.WriteLine("Done. Press Enter to close.");
 Console.ReadLine();
 
 // ---------------------------------------------------------------
-async Task<string> LeggiBatteriaGatt(BluetoothLEDevice dev)
+async Task<string> ReadGattBattery(BluetoothLEDevice dev)
 {
     var services = await dev
         .GetGattServicesForUuidAsync(GattServiceUuids.Battery, BluetoothCacheMode.Uncached)
         .AsTask().WaitAsync(timeout);
 
     if (services.Status != GattCommunicationStatus.Success)
-        return $"connesso, servizi non leggibili ({services.Status})";
+        return $"connected, services unreadable ({services.Status})";
     if (services.Services.Count == 0)
-        return "connesso, nessun servizio batteria";
+        return "connected, no battery service";
 
     try
     {
@@ -177,14 +181,14 @@ async Task<string> LeggiBatteriaGatt(BluetoothLEDevice dev)
             .AsTask().WaitAsync(timeout);
 
         if (chars.Status != GattCommunicationStatus.Success || chars.Characteristics.Count == 0)
-            return $"connesso, livello batteria non trovato ({chars.Status})";
+            return $"connected, battery level not found ({chars.Status})";
 
         var read = await chars.Characteristics[0]
             .ReadValueAsync(BluetoothCacheMode.Uncached)
             .AsTask().WaitAsync(timeout);
 
         if (read.Status != GattCommunicationStatus.Success)
-            return $"connesso, lettura fallita ({read.Status})";
+            return $"connected, read failed ({read.Status})";
 
         var level = DataReader.FromBuffer(read.Value).ReadByte();
         return $"{level,3}%  (GATT)";
@@ -195,11 +199,11 @@ async Task<string> LeggiBatteriaGatt(BluetoothLEDevice dev)
     }
 }
 
-static string Stato(BluetoothConnectionStatus s) =>
-    s == BluetoothConnectionStatus.Connected ? "connesso" : "non connesso";
+static string Describe(BluetoothConnectionStatus s) =>
+    s == BluetoothConnectionStatus.Connected ? "connected" : "not connected";
 
-// Produttori più comuni di mouse, tastiere e cuffie wireless con ricevitore USB.
-static string Marca(string vid) => vid switch
+// Most common vendors of wireless mice, keyboards and headsets with a USB receiver.
+static string Vendor(string vid) => vid switch
 {
     "046D" => "Logitech",
     "1532" => "Razer",

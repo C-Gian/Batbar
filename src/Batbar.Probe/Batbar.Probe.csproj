@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <!-- "windows10.0.19041.0" sblocca le API WinRT di Windows (Bluetooth, Enumeration) -->
+    <!-- "windows10.0.19041.0" unlocks the Windows WinRT APIs (Bluetooth, Enumeration) -->
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
     <ImplicitUsings>enable</ImplicitUsings>
