@@ -56,11 +56,22 @@ Cliccando su un rettangolo si apre un menu per quel dispositivo. Opzioni inizial
 2. **Non tutti i dispositivi comunicano la batteria a Windows**:
    - Bluetooth Low Energy (servizio GATT Battery 0x180F) → di solito sì.
    - Bluetooth classico (es. cuffie) → spesso sì, tramite una proprietà del dispositivo esposta da Windows.
-   - Dispositivi con ricevitore USB proprietario (Logitech Unifying/Lightspeed, molte cuffie gaming) → in genere **no**; servirebbero soluzioni specifiche per marca (fuori dallo scopo iniziale).
+   - Dispositivi con ricevitore USB proprietario (Logitech Unifying/Lightspeed, molte cuffie gaming) → Windows non li vede come Bluetooth; la batteria si legge parlando direttamente al ricevitore con il protocollo della marca.
+     - **Non esiste un metodo universale** per i ricevitori USB: ogni marca usa un protocollo suo (spesso anche diverso tra mouse e cuffie della stessa marca). Anche i programmi commerciali supportano solo un elenco di marche/modelli.
+     - **Logitech**: protocollo **HID++ 2.0** (feature batteria 0x1000 / 0x1001 / 0x1004). È il **primo da implementare**, perché i dispositivi di Gian sono Logitech.
+     - Riferimenti open source: **LGSTrayBattery** (C#, Windows), **Solaar** (mouse/tastiere), **HeadsetControl** (cuffie).
+
+## Architettura: provider di batteria
+L'obiettivo è supportare **qualsiasi dispositivo wireless** (Bluetooth o ricevitore USB, di qualsiasi marca). Siccome non esiste un'unica lingua per tutti, il programma è diviso così:
+- **Interfaccia comune `IBatteryProvider`**: ogni provider sa trovare i "suoi" dispositivi e leggerne la batteria, e restituisce sempre lo stesso tipo di dato (nome, tipo di dispositivo, percentuale o "sconosciuta", in carica sì/no, connesso sì/no).
+- **Provider Bluetooth generico** (standard, vale per tutte le marche): proprietà batteria di Windows + GATT Battery Service.
+- **Un provider per ogni famiglia di ricevitori USB**: si parte da **Logitech (HID++)**; poi si aggiungono altre marche (es. Razer, SteelSeries, Corsair, HyperX) quando servono, prendendo come riferimento HeadsetControl, OpenRazer, ecc.
+- Il widget e il menu non sanno da quale provider arriva il dato: aggiungere una marca nuova = aggiungere un provider, senza toccare il resto.
+- Un dispositivo non supportato da nessun provider non compare (o compare con "?" se lo si aggiunge a mano).
 
 ## Stack proposto
 - **C# / .NET 8**, app desktop Windows (target `net8.0-windows10.0.19041.0` per accedere alle API WinRT di Windows).
-- Lettura batteria: API WinRT `Windows.Devices.Bluetooth` / `Windows.Devices.Enumeration` + proprietà PnP per il Bluetooth classico.
+- Lettura batteria: provider separati (vedi Architettura). Logitech: **HID++** sui ricevitori USB. Bluetooth: API WinRT `Windows.Devices.Bluetooth` / `Windows.Devices.Enumeration` + proprietà PnP per eventuali dispositivi Bluetooth.
 - Disegno del widget: finestra Win32 personalizzata (interop con `user32.dll`), disegno manuale di icone e batteria.
 - Impostazioni salvate in JSON in `%AppData%\batbar\settings.json`.
 - Editor: Visual Studio / VS Code.
@@ -74,6 +85,6 @@ Cliccando su un rettangolo si apre un menu per quel dispositivo. Opzioni inizial
 5. Extra: notifiche batteria bassa, storico della carica, altro da decidere.
 
 ## I miei dispositivi
-_(da compilare: nome, tipo, Bluetooth o ricevitore USB)_
--
--
+- Mouse Logitech (modello da confermare), ricevitore USB.
+- Cuffie Logitech (modello da confermare), ricevitore USB.
+- Il PC fisso non ha Bluetooth: tutti i dispositivi passano da ricevitori USB.
