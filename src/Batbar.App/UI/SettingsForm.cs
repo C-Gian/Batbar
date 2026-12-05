@@ -7,12 +7,12 @@ internal sealed class SettingsForm : Form
 {
     private static readonly int[] ThresholdChoices = { 5, 10, 15, 20, 25, 30, 40, 50 };
 
-    private readonly ComboBox _interval = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 180 };
-    private readonly ComboBox _language = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 180 };
-    private readonly CheckBox _autoStart = new() { AutoSize = true };
-    private readonly CheckBox _showOff = new() { AutoSize = true };
-    private readonly CheckBox _alert = new() { AutoSize = true };
-    private readonly ComboBox _threshold = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 180 };
+    private readonly FlatComboBox _interval = new() { Width = 180 };
+    private readonly FlatComboBox _language = new() { Width = 180 };
+    private readonly FlatCheckBox _autoStart = new();
+    private readonly FlatCheckBox _showOff = new();
+    private readonly FlatCheckBox _alert = new();
+    private readonly FlatComboBox _threshold = new() { Width = 180 };
 
     public SettingsForm(AppSettings settings)
     {

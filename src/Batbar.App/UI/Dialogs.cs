@@ -5,13 +5,31 @@ internal sealed record Palette(
     bool Dark, Color Window, Color Surface, Color SurfaceHover, Color Border, Color Text, Color MutedText,
     Color Accent, Color AccentHover, Color AccentText)
 {
+    /// <summary>
+    /// Windows 11 "Fluent" colors: the standard dark/light palette used by Windows' own settings,
+    /// with the classic Microsoft blue (#0078D4) for the main button and checked boxes.
+    /// </summary>
     public static Palette Current => ModernMenu.IsDarkTheme()
-        ? new(true, Color.FromArgb(32, 32, 32), Color.FromArgb(45, 45, 45), Color.FromArgb(55, 55, 55),
-              Color.FromArgb(70, 70, 70), Color.White, Color.FromArgb(170, 170, 170),
-              Color.FromArgb(76, 194, 255), Color.FromArgb(98, 205, 255), Color.Black)
-        : new(false, Color.FromArgb(243, 243, 243), Color.White, Color.FromArgb(246, 246, 246),
-              Color.FromArgb(208, 208, 208), Color.FromArgb(26, 26, 26), Color.FromArgb(96, 96, 96),
-              Color.FromArgb(0, 95, 184), Color.FromArgb(0, 84, 166), Color.White);
+        ? new(true,
+              Window: Color.FromArgb(0x20, 0x20, 0x20),
+              Surface: Color.FromArgb(0x2D, 0x2D, 0x2D),
+              SurfaceHover: Color.FromArgb(0x37, 0x37, 0x37),
+              Border: Color.FromArgb(0x3F, 0x3F, 0x3F),
+              Text: Color.FromArgb(0xFF, 0xFF, 0xFF),
+              MutedText: Color.FromArgb(0xC5, 0xC5, 0xC5),
+              Accent: Color.FromArgb(0x00, 0x78, 0xD4),
+              AccentHover: Color.FromArgb(0x1A, 0x86, 0xD9),
+              AccentText: Color.White)
+        : new(false,
+              Window: Color.FromArgb(0xF3, 0xF3, 0xF3),
+              Surface: Color.FromArgb(0xFF, 0xFF, 0xFF),
+              SurfaceHover: Color.FromArgb(0xF6, 0xF6, 0xF6),
+              Border: Color.FromArgb(0xD1, 0xD1, 0xD1),
+              Text: Color.FromArgb(0x1A, 0x1A, 0x1A),
+              MutedText: Color.FromArgb(0x5F, 0x5F, 0x5F),
+              Accent: Color.FromArgb(0x00, 0x78, 0xD4),
+              AccentHover: Color.FromArgb(0x10, 0x6E, 0xBE),
+              AccentText: Color.White);
 }
 
 /// <summary>Shared look for batbar's small windows: one palette for every control, dark title bar in dark mode.</summary>
@@ -64,24 +82,18 @@ internal static class DialogStyle
                     b.Cursor = Cursors.Hand;
                     break;
 
-                case ComboBox combo:
-                    StyleCombo(combo, p);
+                case FlatComboBox combo:
+                    combo.Palette = p;
+                    break;
+
+                case FlatCheckBox check:
+                    check.Palette = p;
                     break;
 
                 case TextBox t:
                     t.BorderStyle = BorderStyle.FixedSingle;
                     t.BackColor = p.Surface;
                     t.ForeColor = p.Text;
-                    break;
-
-                case CheckBox cb:
-                    cb.FlatStyle = FlatStyle.Flat;
-                    cb.FlatAppearance.BorderColor = p.Border;
-                    cb.FlatAppearance.CheckedBackColor = p.Surface;
-                    cb.FlatAppearance.MouseOverBackColor = p.SurfaceHover;
-                    cb.BackColor = p.Window;
-                    cb.ForeColor = p.Text;
-                    cb.Cursor = Cursors.Hand;
                     break;
 
                 case Label l:
@@ -91,27 +103,6 @@ internal static class DialogStyle
 
             if (c.HasChildren) StyleTree(c, p);
         }
-    }
-
-    /// <summary>Flat combo box drawn with the palette (the system one stays white in dark mode).</summary>
-    private static void StyleCombo(ComboBox combo, Palette p)
-    {
-        combo.FlatStyle = FlatStyle.Flat;
-        combo.BackColor = p.Surface;
-        combo.ForeColor = p.Text;
-        combo.DrawMode = DrawMode.OwnerDrawFixed;
-        combo.ItemHeight = (int)(combo.Font.Height * 1.5);
-        combo.DrawItem += (_, e) =>
-        {
-            if (e.Index < 0) return;
-            var selected = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
-            using var back = new SolidBrush(selected ? p.SurfaceHover : p.Surface);
-            e.Graphics.FillRectangle(back, e.Bounds);
-            var text = combo.GetItemText(combo.Items[e.Index]);
-            var bounds = new Rectangle(e.Bounds.X + 6, e.Bounds.Y, e.Bounds.Width - 6, e.Bounds.Height);
-            TextRenderer.DrawText(e.Graphics, text, combo.Font, bounds, p.Text,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
-        };
     }
 
     public static Button Button(string text, DialogResult result) => new()

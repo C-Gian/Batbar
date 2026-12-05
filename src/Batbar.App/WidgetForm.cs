@@ -31,7 +31,7 @@ internal sealed class WidgetForm : Form
     private const float CellSpacing = 6;     // clear separation between devices
     private const float BatteryWidth = 17;
     private const float BatteryHeight = 8;
-    private const float BatteryToText = 2;
+    private const float BatteryToText = 0.5f;
     private const float TextSize = 12.5f;
     private const float HoverInsetY = 3;
     private const float CellWidth = PadX + IconBox + IconToColumn + ColumnWidth + PadX;
