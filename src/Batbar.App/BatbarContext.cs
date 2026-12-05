@@ -61,6 +61,11 @@ internal sealed class BatbarContext : ApplicationContext
             ContextMenuStrip = trayMenu,
             Visible = true,
         };
+        // Left click opens the same menu as right click (like the device boxes).
+        _trayIcon.MouseUp += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left) OpenTrayMenu();
+        };
 
         KeepEmbedded();
         _monitor.Start();
@@ -114,6 +119,22 @@ internal sealed class BatbarContext : ApplicationContext
         FillMenu(menu, device);
         menu.Closed += (_, _) => _ui.Post(_ => menu.Dispose(), null);
         menu.Show(Cursor.Position);
+    }
+
+    private void OpenTrayMenu()
+    {
+        // NotifyIcon only opens its menu on right click; its internal method also handles focus
+        // correctly (the menu closes when clicking elsewhere), so we call it.
+        try
+        {
+            typeof(NotifyIcon).GetMethod("ShowContextMenu",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                ?.Invoke(_trayIcon, null);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Cannot open the tray menu", ex);
+        }
     }
 
     private void FillMenu(ContextMenuStrip menu, DeviceBattery? device)

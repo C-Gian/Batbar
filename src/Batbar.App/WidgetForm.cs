@@ -23,12 +23,12 @@ namespace Batbar.App;
 internal sealed class WidgetForm : Form
 {
     // Layout (logical px). Cell = [pad][icon][gap][battery + %][pad], cells separated by CellSpacing.
-    private const float PadX = 8;
-    private const float IconBox = 18;
+    private const float PadX = 7;
+    private const float IconBox = 17;
     private const float IconGlyph = 16;
-    private const float IconToColumn = 5;
-    private const float ColumnWidth = 30;
-    private const float CellSpacing = 2;
+    private const float IconToColumn = 3;    // icon and battery/% read as one unit
+    private const float ColumnWidth = 29;    // fits "100%"
+    private const float CellSpacing = 6;     // clear separation between devices
     private const float BatteryWidth = 17;
     private const float BatteryHeight = 8;
     private const float BatteryToText = 2;
@@ -261,7 +261,7 @@ internal sealed class WidgetForm : Form
         var top = (cell.Height - blockHeight) / 2;
 
         // Battery: rounded outline + small terminal + rounded fill.
-        var body = new RectangleF(column.X + (column.Width - BatteryWidth * s) / 2 - 1 * s, top, BatteryWidth * s, BatteryHeight * s);
+        var body = new RectangleF(column.X + 1 * s, top, BatteryWidth * s, BatteryHeight * s);
         using (var pen = new Pen(device is null ? muted : fg, Math.Max(1f, 1.1f * s)))
         using (var outline = RoundedRect(body, 2 * s))
         using (var nub = new SolidBrush(device is null ? muted : fg))
@@ -279,10 +279,10 @@ internal sealed class WidgetForm : Form
             g.FillPath(fill, fillPath);
         }
 
-        // Percentage, centered under the battery.
+        // Percentage, left-aligned under the battery (both hug the icon).
         using (var brush = new SolidBrush(device is null ? muted : level ?? fg))
         {
-            var x = column.X + (column.Width - textSize.Width) / 2;
+            var x = column.X;
             var y = body.Bottom + BatteryToText * s;
             g.DrawString(text, textFont, brush, x, y, StringFormat.GenericTypographic);
         }

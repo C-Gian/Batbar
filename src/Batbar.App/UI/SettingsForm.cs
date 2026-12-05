@@ -5,12 +5,14 @@ namespace Batbar.App.UI;
 /// <summary>General settings. Changes are applied when the user presses OK.</summary>
 internal sealed class SettingsForm : Form
 {
-    private readonly ComboBox _interval = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140 };
+    private static readonly int[] ThresholdChoices = { 5, 10, 15, 20, 25, 30, 40, 50 };
+
+    private readonly ComboBox _interval = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 180 };
     private readonly ComboBox _language = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 180 };
     private readonly CheckBox _autoStart = new() { AutoSize = true };
     private readonly CheckBox _showOff = new() { AutoSize = true };
     private readonly CheckBox _alert = new() { AutoSize = true };
-    private readonly NumericUpDown _threshold = new() { Minimum = 5, Maximum = 50, Increment = 5, Width = 70 };
+    private readonly ComboBox _threshold = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 180 };
 
     public SettingsForm(AppSettings settings)
     {
@@ -52,12 +54,11 @@ internal sealed class SettingsForm : Form
         _alert.Checked = settings.LowBatteryAlert;
         _alert.CheckedChanged += (_, _) => _threshold.Enabled = _alert.Checked;
         AddWide(layout, _alert);
-        _threshold.Value = Math.Clamp(settings.LowBatteryThreshold, 5, 50);
+        foreach (var t in ThresholdChoices) _threshold.Items.Add($"{t}%");
+        var nearest = ThresholdChoices.OrderBy(t => Math.Abs(t - settings.LowBatteryThreshold)).First();
+        _threshold.SelectedIndex = Array.IndexOf(ThresholdChoices, nearest);
         _threshold.Enabled = _alert.Checked;
-        var thresholdRow = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty, WrapContents = false };
-        thresholdRow.Controls.Add(_threshold);
-        thresholdRow.Controls.Add(new Label { Text = "%", AutoSize = true, Margin = new Padding(4, 6, 0, 0) });
-        AddRow(layout, Loc.T("AlertThreshold"), thresholdRow);
+        AddRow(layout, Loc.T("AlertThreshold"), _threshold);
 
         // Buttons
         var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 20, 0, 0) };
@@ -80,7 +81,7 @@ internal sealed class SettingsForm : Form
         settings.Language = Loc.Languages[Math.Max(0, _language.SelectedIndex)].Code;
         settings.ShowDisconnected = _showOff.Checked;
         settings.LowBatteryAlert = _alert.Checked;
-        settings.LowBatteryThreshold = (int)_threshold.Value;
+        settings.LowBatteryThreshold = ThresholdChoices[Math.Max(0, _threshold.SelectedIndex)];
         if (_autoStart.Checked != AutoStart.IsEnabled) AutoStart.Set(_autoStart.Checked);
     }
 
@@ -113,7 +114,7 @@ internal sealed class SettingsForm : Form
 
     private static void AddRow(TableLayoutPanel layout, string label, Control control)
     {
-        layout.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 16, 8) });
+        layout.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 24, 8) });
         control.Margin = new Padding(0, 0, 0, 8);
         layout.Controls.Add(control);
     }

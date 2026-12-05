@@ -26,7 +26,7 @@ It replaces Bluetooth Battery Monitor, whose free tier handles only one device. 
   - **Right, bottom**: percentage, text colored by charge level.
 - Colors: **continuous gradient**, no thresholds: hue goes from red (0%) through orange/yellow to green (100%). Battery fill and percentage text use the same color.
 - Rendering: per-pixel transparency (layered window) for clean edges on any taskbar; color-key fallback if Windows refuses it. Hover shows a soft rounded highlight like the taskbar buttons.
-- App icon: dark rounded square with a battery filled with the same gradient (`tools/make_icon.py` generates `src/Batbar.App/Assets/batbar.ico`).
+- App icon: battery with a wireless badge (designed by the owner, `assets/icon-source.png`; `tools/build_icon.py` builds `src/Batbar.App/Assets/batbar.ico`).
 - Must adapt to: light/dark taskbar theme, DPI scaling (100%, 125%, 150%…), taskbar height.
 - Device connected but battery unreadable → show "?" instead of the percentage.
 
