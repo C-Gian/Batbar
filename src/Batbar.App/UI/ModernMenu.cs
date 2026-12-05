@@ -22,7 +22,10 @@ internal static class ModernMenu
             BackColor = dark ? Color.FromArgb(43, 43, 43) : Color.FromArgb(249, 249, 249),
             ForeColor = dark ? Color.White : Color.FromArgb(26, 26, 26),
         };
-        menu.ItemAdded += (_, e) => Style(e.Item, menu);
+        menu.ItemAdded += (_, e) =>
+        {
+            if (e.Item is not null) Style(e.Item, menu);
+        };
         return menu;
     }
 
@@ -41,7 +44,10 @@ internal static class ModernMenu
                 ddm.ShowCheckMargin = true;
             }
             mi.DropDown.Renderer = menu.Renderer;
-            mi.DropDownItemAdded += (_, e) => Style(e.Item, menu);
+            mi.DropDown.ItemAdded += (_, e) =>
+            {
+                if (e.Item is not null) Style(e.Item, menu);
+            };
         }
     }
 
