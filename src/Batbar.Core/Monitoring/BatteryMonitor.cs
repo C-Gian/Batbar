@@ -35,7 +35,15 @@ public sealed class BatteryMonitor : IDisposable
     }
 
     /// <summary>How often all devices are read.</summary>
-    public TimeSpan Interval { get; }
+    public TimeSpan Interval { get; private set; }
+
+    public void SetInterval(TimeSpan interval)
+    {
+        if (interval == Interval) return;
+        Interval = interval;
+        _pollTimer?.Change(interval, interval);
+        Log.Info($"Monitor: full refresh every {interval.TotalSeconds:0}s");
+    }
 
     /// <summary>Latest merged list of devices.</summary>
     public IReadOnlyList<DeviceBattery> Devices { get; private set; } = Array.Empty<DeviceBattery>();

@@ -21,7 +21,7 @@ internal static class Program
 
         if (TaskbarHostFactory.IsWindows11)
         {
-            MessageBox.Show(UiText.Windows11NotYet, "batbar");
+            MessageBox.Show(Loc.T("Windows11NotYet"), "batbar");
             return;
         }
 

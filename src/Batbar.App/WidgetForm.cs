@@ -103,11 +103,11 @@ internal sealed class WidgetForm : Form
     // ---------------------------------------------------------------
     public void SetDevices(IReadOnlyList<DeviceBattery> devices)
     {
-        // Devices that are off are hidden; connected devices with an unreadable battery show "?".
-        var visible = devices.Where(d => d.Connected).ToList();
+        // The list is already filtered by the user's settings (hidden devices, devices that are off).
+        var visible = devices.ToList();
 
         // Redraw only when something visible changed (name, kind, percentage, charging).
-        static string Key(DeviceBattery d) => $"{d.Id}|{d.Name}|{d.Kind}|{d.Percent}|{d.Charging}";
+        static string Key(DeviceBattery d) => $"{d.Id}|{d.Name}|{d.Kind}|{d.Percent}|{d.Charging}|{d.Connected}";
         if (visible.Select(Key).SequenceEqual(_visible.Select(Key))) return;
 
         _visible = visible;
@@ -230,7 +230,9 @@ internal sealed class WidgetForm : Form
         var cell = CellRect(index);
         var fg = _lightTheme ? Color.FromArgb(230, 20, 20, 20) : Color.FromArgb(240, 255, 255, 255);
         var muted = _lightTheme ? Color.FromArgb(140, 20, 20, 20) : Color.FromArgb(150, 255, 255, 255);
-        var level = LevelColor(device?.Percent);
+        var off = device is not null && !device.Connected;
+        var level = off ? null : LevelColor(device?.Percent);
+        if (off) fg = muted; // devices that are off are drawn dimmed
 
         // Hover: soft rounded highlight, like the taskbar's own buttons.
         if (index == _hoverIndex && !_useColorKey)
@@ -252,7 +254,7 @@ internal sealed class WidgetForm : Form
 
         // Right column: battery on top, percentage below, the pair centered vertically.
         using var textFont = new Font("Segoe UI Semibold", TextSize * s, GraphicsUnit.Pixel);
-        var text = device is null ? "–" : device.Percent is int p ? $"{p}%" : "?";
+        var text = device is null || off ? "–" : device.Percent is int p ? $"{p}%" : "?";
         var textSize = g.MeasureString(text, textFont, PointF.Empty, StringFormat.GenericTypographic);
         var blockHeight = BatteryHeight * s + BatteryToText * s + textSize.Height;
         var column = new RectangleF(iconRect.Right + IconToColumn * s, 0, ColumnWidth * s, cell.Height);
@@ -268,7 +270,7 @@ internal sealed class WidgetForm : Form
             g.FillRectangle(nub, body.Right + 1 * s, body.Y + body.Height * 0.3f, 1.6f * s, body.Height * 0.4f);
         }
 
-        if (device?.Percent is int percent && percent > 0)
+        if (!off && device?.Percent is int percent && percent > 0)
         {
             var inner = RectangleF.Inflate(body, -2 * s, -2 * s);
             inner.Width = Math.Max(1.5f * s, inner.Width * Math.Clamp(percent, 0, 100) / 100f);
@@ -379,13 +381,14 @@ internal sealed class WidgetForm : Form
 
     private string TooltipFor(int index)
     {
-        if (index < 0 || index >= _visible.Count) return UiText.NoDevices;
+        if (index < 0 || index >= _visible.Count) return Loc.T("NoDevices");
         var d = _visible[index];
-        var battery = d.Percent is int p ? $"{p}%" : UiText.BatteryUnknown;
+        if (!d.Connected) return $"{d.Name}\n{Loc.T("Off")}";
+        var battery = d.Percent is int p ? $"{p}%" : Loc.T("BatteryUnknown");
         var charging = d.Charging switch
         {
-            ChargingState.Charging => $" · {UiText.Charging}",
-            ChargingState.Full => $" · {UiText.Full}",
+            ChargingState.Charging => $" · {Loc.T("Charging")}",
+            ChargingState.Full => $" · {Loc.T("Full")}",
             _ => "",
         };
         return $"{d.Name}\n{battery}{charging}";

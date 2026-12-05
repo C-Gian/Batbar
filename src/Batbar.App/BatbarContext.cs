@@ -1,3 +1,7 @@
+using System.Diagnostics;
+using System.Text;
+using Batbar.App.Settings;
+using Batbar.App.UI;
 using Batbar.Core.Diagnostics;
 using Batbar.Core.Models;
 using Batbar.Core.Monitoring;
@@ -9,27 +13,32 @@ using Batbar.Taskbar;
 namespace Batbar.App;
 
 /// <summary>
-/// The app's "brain": owns the battery monitor and the widget, and keeps the widget inside the taskbar.
-/// The widget is NOT the main form, because Explorer destroys it when it restarts: we just make a new one.
+/// The app's "brain": owns settings, the battery monitor, the menu and the widget, and keeps the
+/// widget inside the taskbar. The widget is NOT the main form, because Explorer destroys it when it
+/// restarts: we just make a new one.
 /// </summary>
 internal sealed class BatbarContext : ApplicationContext
 {
+    private readonly AppSettings _settings = AppSettings.Load();
     private readonly BatteryMonitor _monitor;
     private readonly System.Windows.Forms.Timer _keeper = new() { Interval = 1000 };
     private readonly SynchronizationContext _ui;
     private readonly NotifyIcon _trayIcon;
+    private readonly HashSet<string> _lowBatteryAlerted = new();
     private ITaskbarHost? _host;
     private WidgetForm? _widget;
-    private IReadOnlyList<DeviceBattery> _devices = Array.Empty<DeviceBattery>();
+    private IReadOnlyList<DeviceBattery> _rawDevices = Array.Empty<DeviceBattery>();
     private DateTime _nextAttachAttempt = DateTime.MinValue;
     private int _attachFailures;
+    private bool _dialogOpen;
 
     public BatbarContext()
     {
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
+        Loc.Language = _settings.Language;
 
         _monitor = new BatteryMonitor(new IBatteryProvider[] { new LogitechProvider(), new BluetoothProvider() },
-            TimeSpan.FromSeconds(60));
+            TimeSpan.FromSeconds(_settings.RefreshSeconds));
         _monitor.Updated += (_, devices) => _ui.Post(_ => OnDevicesUpdated(devices), null);
 
         _keeper.Tick += (_, _) => KeepEmbedded();
@@ -37,11 +46,14 @@ internal sealed class BatbarContext : ApplicationContext
 
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
 
-        // Always-available way to reach the menu, even with no device connected.
-        var trayMenu = new ContextMenuStrip();
-        trayMenu.Items.Add(UiText.RefreshNow, null, (_, _) => _ = _monitor.RefreshAsync());
-        trayMenu.Items.Add(new ToolStripSeparator());
-        trayMenu.Items.Add(UiText.Exit, null, (_, _) => ExitThread());
+        // Notification-area icon: always reachable, even with no device connected.
+        var trayMenu = ModernMenu.Create();
+        trayMenu.Opening += (_, e) =>
+        {
+            trayMenu.Items.Clear();
+            FillMenu(trayMenu, null);
+            e.Cancel = false;
+        };
         _trayIcon = new NotifyIcon
         {
             Icon = AppIcon.Small,
@@ -54,15 +66,208 @@ internal sealed class BatbarContext : ApplicationContext
         _monitor.Start();
     }
 
+    // ---------------------------------------------------------------
+    // Devices
+    // ---------------------------------------------------------------
     private void OnDevicesUpdated(IReadOnlyList<DeviceBattery> devices)
     {
-        _devices = devices;
-        if (_widget is { IsDisposed: false })
+        _rawDevices = devices;
+        CheckLowBattery(devices);
+        UpdateWidget();
+    }
+
+    private void UpdateWidget()
+    {
+        if (_widget is not { IsDisposed: false }) return;
+        _widget.SetDevices(_settings.Apply(_rawDevices));
+        _host?.SetWidth(_widget.DesiredWidth);
+    }
+
+    private void CheckLowBattery(IReadOnlyList<DeviceBattery> devices)
+    {
+        foreach (var d in devices)
         {
-            _widget.SetDevices(devices);
-            _host?.SetWidth(_widget.DesiredWidth);
+            if (d.Percent is not int percent || !d.Connected) continue;
+
+            var charging = d.Charging is ChargingState.Charging or ChargingState.Full;
+            if (charging || percent > _settings.LowBatteryThreshold + 5)
+            {
+                _lowBatteryAlerted.Remove(d.Id); // re-arm once it has been charged
+                continue;
+            }
+
+            if (!_settings.LowBatteryAlert || percent > _settings.LowBatteryThreshold) continue;
+            if (_settings.Hidden.ContainsKey(d.Id) || !_lowBatteryAlerted.Add(d.Id)) continue;
+
+            var name = _settings.CustomNames.TryGetValue(d.Id, out var custom) ? custom : d.Name;
+            _trayIcon.ShowBalloonTip(8000, Loc.T("LowBatteryTitle"), Loc.T("LowBatteryText", name, percent), ToolTipIcon.Warning);
+            Log.Info($"Low battery alert: {name} {percent}%");
         }
     }
+
+    // ---------------------------------------------------------------
+    // Menu
+    // ---------------------------------------------------------------
+    private void ShowMenu(DeviceBattery? device)
+    {
+        var menu = ModernMenu.Create();
+        FillMenu(menu, device);
+        menu.Closed += (_, _) => _ui.Post(_ => menu.Dispose(), null);
+        menu.Show(Cursor.Position);
+    }
+
+    private void FillMenu(ContextMenuStrip menu, DeviceBattery? device)
+    {
+        if (device is not null)
+        {
+            // Device section.
+            var raw = _rawDevices.FirstOrDefault(d => d.Id == device.Id) ?? device;
+            var status = !device.Connected ? Loc.T("Off")
+                : device.Percent is int p ? $"{p}%" + (device.Charging == ChargingState.Charging ? $" · {Loc.T("Charging")}" : "")
+                : Loc.T("BatteryUnknown");
+            menu.Items.Add(new ToolStripMenuItem($"{device.Name}   {status}")
+            {
+                Enabled = false,
+                Font = new Font(menu.Font, FontStyle.Bold),
+            });
+            menu.Items.Add(new ToolStripSeparator());
+
+            menu.Items.Add(Loc.T("Rename"), null, (_, _) => Rename(raw));
+            if (_settings.CustomNames.ContainsKey(device.Id))
+                menu.Items.Add(Loc.T("ResetName"), null, (_, _) => Change(() => _settings.CustomNames.Remove(device.Id)));
+
+            var icon = new ToolStripMenuItem(Loc.T("Icon"));
+            menu.Items.Add(icon);
+            var hasCustomKind = _settings.CustomKinds.TryGetValue(device.Id, out var customKind);
+            icon.DropDownItems.Add(new ToolStripMenuItem(Loc.T("KindAuto"), null, (_, _) => Change(() => _settings.CustomKinds.Remove(device.Id)))
+            {
+                Checked = !hasCustomKind,
+            });
+            foreach (var kind in new[] { DeviceKind.Mouse, DeviceKind.Keyboard, DeviceKind.Headset, DeviceKind.Controller, DeviceKind.Unknown })
+            {
+                icon.DropDownItems.Add(new ToolStripMenuItem(Loc.T("Kind" + kind), null, (_, _) => Change(() => _settings.CustomKinds[device.Id] = kind))
+                {
+                    Checked = hasCustomKind && customKind == kind,
+                });
+            }
+
+            menu.Items.Add(Loc.T("Hide"), null, (_, _) => Change(() => _settings.Hidden[device.Id] = device.Name));
+            menu.Items.Add(new ToolStripSeparator());
+        }
+
+        // General section.
+        menu.Items.Add(Loc.T("RefreshNow"), null, (_, _) => _ = _monitor.RefreshAsync());
+
+        if (_settings.Hidden.Count > 0)
+        {
+            var hidden = new ToolStripMenuItem(Loc.T("HiddenDevices"));
+            menu.Items.Add(hidden);
+            foreach (var (id, name) in _settings.Hidden.ToList())
+                hidden.DropDownItems.Add($"{Loc.T("Show")}: {name}", null, (_, _) => Change(() => _settings.Hidden.Remove(id)));
+        }
+
+        menu.Items.Add(new ToolStripMenuItem(Loc.T("StartWithWindows"), null, (_, _) => AutoStart.Set(!AutoStart.IsEnabled))
+        {
+            Checked = AutoStart.IsEnabled,
+        });
+        menu.Items.Add(Loc.T("Settings"), null, (_, _) => OpenSettings());
+
+        var diagnostics = new ToolStripMenuItem(Loc.T("Diagnostics"));
+        menu.Items.Add(diagnostics);
+        diagnostics.DropDownItems.Add(Loc.T("CopyReport"), null, (_, _) => CopyReport());
+        diagnostics.DropDownItems.Add(Loc.T("OpenLogFolder"), null, (_, _) => OpenLogFolder());
+
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(Loc.T("Exit"), null, (_, _) => ExitThread());
+    }
+
+    /// <summary>Changes a setting, saves it and redraws the widget.</summary>
+    private void Change(Action change)
+    {
+        change();
+        _settings.Save();
+        UpdateWidget();
+    }
+
+    private void Rename(DeviceBattery raw)
+    {
+        if (_dialogOpen) return;
+        _dialogOpen = true;
+        try
+        {
+            var current = _settings.CustomNames.TryGetValue(raw.Id, out var custom) ? custom : raw.Name;
+            using var dialog = new RenameDialog(current);
+            if (dialog.ShowDialog() != DialogResult.OK) return;
+
+            Change(() =>
+            {
+                if (dialog.NewName.Length == 0 || dialog.NewName == raw.Name) _settings.CustomNames.Remove(raw.Id);
+                else _settings.CustomNames[raw.Id] = dialog.NewName;
+            });
+        }
+        finally
+        {
+            _dialogOpen = false;
+        }
+    }
+
+    private void OpenSettings()
+    {
+        if (_dialogOpen) return;
+        _dialogOpen = true;
+        try
+        {
+            using var form = new SettingsForm(_settings);
+            if (form.ShowDialog() != DialogResult.OK) return;
+
+            Change(() => form.ApplyTo(_settings));
+            Loc.Language = _settings.Language;
+            _monitor.SetInterval(TimeSpan.FromSeconds(_settings.RefreshSeconds));
+            _lowBatteryAlerted.Clear();
+            CheckLowBattery(_rawDevices);
+        }
+        finally
+        {
+            _dialogOpen = false;
+        }
+    }
+
+    private void CopyReport()
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"batbar {typeof(BatbarContext).Assembly.GetName().Version} · Windows {Environment.OSVersion.Version}");
+        sb.AppendLine($"Taskbar scale: {_host?.Scale:0.00}");
+        foreach (var d in _rawDevices)
+            sb.AppendLine($"- {d.Name} [{d.Id}] kind={d.Kind} percent={(d.Percent?.ToString() ?? "?")} charging={d.Charging} connected={d.Connected} provider={d.Provider} detail={d.Detail}");
+        if (_rawDevices.Count == 0) sb.AppendLine("(no devices)");
+
+        try
+        {
+            Clipboard.SetText(sb.ToString());
+            _trayIcon.ShowBalloonTip(3000, "batbar", Loc.T("ReportCopied"), ToolTipIcon.Info);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Cannot copy the report to the clipboard", ex);
+        }
+    }
+
+    private static void OpenLogFolder()
+    {
+        try
+        {
+            Directory.CreateDirectory(Log.Folder);
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Log.Folder}\"") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Cannot open the log folder", ex);
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // Taskbar embedding
+    // ---------------------------------------------------------------
 
     /// <summary>Every second: make sure the widget exists and is still inside the taskbar.</summary>
     private void KeepEmbedded()
@@ -83,10 +288,10 @@ internal sealed class BatbarContext : ApplicationContext
             _host = TaskbarHostFactory.Create();
             if (_host is null) return; // unsupported Windows version (checked at startup)
 
-            Log.Info($"Widget: building (scale {_host.Scale:0.00}, {_devices.Count} device(s) known)");
+            Log.Info($"Widget: building (scale {_host.Scale:0.00}, {_rawDevices.Count} device(s) known)");
             var widget = new WidgetForm(_host.Scale);
             widget.MenuRequested += (_, device) => ShowMenu(device);
-            widget.SetDevices(_devices);
+            widget.SetDevices(_settings.Apply(_rawDevices));
 
             if (!_host.Attach(widget.Handle, widget.DesiredWidth))
             {
@@ -109,21 +314,6 @@ internal sealed class BatbarContext : ApplicationContext
         {
             Log.Error("Keeping the widget in the taskbar failed", ex);
         }
-    }
-
-    private void ShowMenu(DeviceBattery? device)
-    {
-        var menu = new ContextMenuStrip();
-        if (device is not null)
-        {
-            menu.Items.Add(new ToolStripMenuItem(device.Name) { Enabled = false });
-            menu.Items.Add(new ToolStripSeparator());
-        }
-        menu.Items.Add(UiText.RefreshNow, null, (_, _) => _ = _monitor.RefreshAsync());
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(UiText.Exit, null, (_, _) => ExitThread());
-        menu.Closed += (_, _) => _ui.Post(_ => menu.Dispose(), null);
-        menu.Show(Cursor.Position);
     }
 
     private static Color? ToColor(int? colorRef) => colorRef is int c

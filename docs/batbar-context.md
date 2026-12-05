@@ -42,20 +42,24 @@ The app must keep working well **on any PC with any wireless device**, not only 
 - **Coexists with vendor software** (G HUB, Synapse, iCUE…): HID interfaces are opened in shared mode and replies are matched by software id.
 - **Diagnostics**: a log file in `%AppData%\batbar\logs` and a "copy diagnostics" option, so a device that does not work can be added quickly.
 
-### Click menu
-Clicking a rectangle opens a menu for that device. Initial options (extensible):
-- Rename device (custom name)
-- Change icon
+### Click menu (implemented in phase 2)
+Clicking a device (or the notification-area icon) opens a flat, theme-aware menu:
+- Device header: name, battery, charging state
+- Rename… / Restore original name
+- Icon ▸ Automatic, Mouse, Keyboard, Headset, Controller, Generic
 - Hide this device
-- Low battery notification (on/off + threshold)
 - Refresh now
-- General settings (color thresholds, refresh interval, start with Windows, language)
+- Hidden devices ▸ Show … (only if something is hidden)
+- Start with Windows (check)
+- Settings… (full refresh interval, language, show devices that are off, low battery alert + threshold)
+- Diagnostics ▸ Copy device report, Open log folder
 - Exit
+Low battery alert: Windows notification once per discharge, re-armed after charging.
 
 ### Localization
 - All UI text (menus, settings, notifications) is localizable. **English is the default**, **Italian** is the first translation.
 - Language follows the Windows UI language by default, overridable in settings.
-- Implementation: .NET `.resx` resource files (`Strings.resx` + `Strings.it.resx`); no hard-coded UI strings.
+- Implementation: `src/Batbar.App/Loc.cs`, one dictionary per language (simpler than .resx and keeps a single exe); no hard-coded UI strings.
 
 ### Start with Windows
 - Starts automatically at login (registry key `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, no admin rights needed).
