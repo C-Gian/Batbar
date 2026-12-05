@@ -92,6 +92,7 @@ The goal is to support **any wireless device** (Bluetooth or USB receiver, any b
 5. Extras: low battery notifications, charge history, more providers, other ideas.
 
 ## My devices
-- Logitech mouse (model to be confirmed), USB receiver.
-- Logitech headset (model to be confirmed), USB receiver.
+- Logitech mouse (model to be confirmed) via **Lightspeed receiver** (USB `046D:C53F`).
+- **Logitech PRO X Wireless** headset, USB receiver (`046D:0ABA`, HID++ interface on usage page `0xFF43`).
+- Also connected (candidates for future providers): Sony **DualSense** controller (`054C:0CE6`), an Xbox 360-compatible pad (`045E:028E`, readable via XInput if wireless).
 - The desktop PC has no Bluetooth: every device goes through USB receivers.
