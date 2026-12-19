@@ -15,12 +15,12 @@ namespace Batbar.App;
 /// </summary>
 internal sealed class WidgetForm : Form
 {
-    private const float TextSize = 12;
+    private const float TextSize = 15;
 
     private int Px(float logical) => (int)MathF.Round(logical * TaskbarScale, MidpointRounding.AwayFromZero);
     private int PaddingX => Px(3);
-    private int LabelGap => Px(3);
-    private int LabelWidth => Px(27);
+    private int LabelGap => Px(2);
+    private int LabelWidth => Px(37);
     private int CellSpacing => Px(3);
     private int CellWidth => 2 * PaddingX + _ring.Diameter + (_minimal ? 0 : LabelGap + LabelWidth);
 
@@ -147,7 +147,7 @@ internal sealed class WidgetForm : Form
         {
             // Alpha 1 (invisible) instead of 0: fully transparent pixels would let clicks fall through.
             g.Clear(Color.FromArgb(1, 0, 0, 0));
-            DrawContent(g, TextRenderingHint.AntiAlias);
+            DrawContent(g);
         }
 
         if (LayeredWindow.Update(Handle, canvas, out var error)) return;
@@ -186,7 +186,7 @@ internal sealed class WidgetForm : Form
     {
         if (!_useColorKey) return; // layered mode: content is pushed by Redraw()
         e.Graphics.Clear(_keyColor);
-        DrawContent(e.Graphics, TextRenderingHint.AntiAliasGridFit);
+        DrawContent(e.Graphics);
     }
 
     protected override void OnPaintBackground(PaintEventArgs e)
@@ -197,18 +197,18 @@ internal sealed class WidgetForm : Form
     // ---------------------------------------------------------------
     // Drawing
     // ---------------------------------------------------------------
-    private void DrawContent(Graphics g, TextRenderingHint textHint)
+    private void DrawContent(Graphics g)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        g.TextRenderingHint = textHint;
+        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
         if (_visible.Count == 0)
             return;
 
-        using var font = _minimal ? null : new Font("Consolas", Px(TextSize), FontStyle.Bold, GraphicsUnit.Pixel);
+        using var font = _minimal ? null : new Font("Segoe UI Semibold", Px(TextSize), GraphicsUnit.Pixel);
         using var format = StringFormat.GenericTypographic;
-        format.Alignment = StringAlignment.Far;
+        // Anchor every label to its ring and reserve enough width for 100%.
         format.LineAlignment = StringAlignment.Center;
         for (var i = 0; i < _visible.Count; i++)
         {
