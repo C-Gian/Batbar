@@ -115,7 +115,7 @@ internal sealed class BatbarContext : ApplicationContext
     private void UpdateWidget()
     {
         if (_widget is not { IsDisposed: false }) return;
-        _widget.SetDevices(_settings.Apply(_rawDevices));
+        _widget.SetDevices(_settings.Apply(_rawDevices), _settings.MinimalWidget);
         _host?.SetWidth(_widget.DesiredWidth);
     }
 
@@ -426,7 +426,7 @@ internal sealed class BatbarContext : ApplicationContext
             Log.Info($"Widget: building (scale {_host.Scale:0.00}, {_rawDevices.Count} device(s) known)");
             var widget = new WidgetForm(_host.Scale);
             widget.MenuRequested += (_, device) => ShowMenu(device);
-            widget.SetDevices(_settings.Apply(_rawDevices));
+            widget.SetDevices(_settings.Apply(_rawDevices), _settings.MinimalWidget);
 
             if (!_host.Attach(widget.Handle, widget.DesiredWidth))
             {

@@ -21,6 +21,9 @@ internal sealed class AppSettings
     /// <summary>Show devices that are off, dimmed, instead of hiding them.</summary>
     public bool ShowDisconnected { get; set; }
 
+    /// <summary>Show just the device rings in the taskbar.</summary>
+    public bool MinimalWidget { get; set; }
+
     public bool LowBatteryAlert { get; set; } = true;
 
     public int LowBatteryThreshold { get; set; } = 15;

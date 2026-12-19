@@ -9,6 +9,7 @@ internal sealed class SettingsForm : Form
 
     private readonly FlatComboBox _interval = new() { Width = 180 };
     private readonly FlatComboBox _language = new() { Width = 180 };
+    private readonly FlatComboBox _widgetLayout = new() { Width = 180 };
     private readonly FlatCheckBox _autoStart = new();
     private readonly FlatCheckBox _autoUpdate = new();
     private readonly FlatCheckBox _showOff = new();
@@ -48,6 +49,11 @@ internal sealed class SettingsForm : Form
 
         // Devices
         AddSection(layout, Loc.T("SectionDevices"));
+        _widgetLayout.Items.Add(Loc.T("LayoutCompact"));
+        _widgetLayout.Items.Add(Loc.T("LayoutMinimal"));
+        _widgetLayout.SelectedIndex = settings.MinimalWidget ? 1 : 0;
+        AddRow(layout, Loc.T("WidgetLayout"), _widgetLayout);
+
         _showOff.Text = Loc.T("ShowOff");
         _showOff.Checked = settings.ShowDisconnected;
         AddWide(layout, _showOff);
@@ -84,6 +90,7 @@ internal sealed class SettingsForm : Form
         settings.RefreshSeconds = AppSettings.RefreshChoices[Math.Max(0, _interval.SelectedIndex)];
         settings.Language = Loc.Languages[Math.Max(0, _language.SelectedIndex)].Code;
         settings.ShowDisconnected = _showOff.Checked;
+        settings.MinimalWidget = _widgetLayout.SelectedIndex == 1;
         settings.AutoUpdateCheck = _autoUpdate.Checked;
         settings.LowBatteryAlert = _alert.Checked;
         settings.LowBatteryThreshold = ThresholdChoices[Math.Max(0, _threshold.SelectedIndex)];
