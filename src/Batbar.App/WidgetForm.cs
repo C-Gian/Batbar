@@ -20,7 +20,7 @@ internal sealed class WidgetForm : Form
     private int Px(float logical) => (int)MathF.Round(logical * TaskbarScale, MidpointRounding.AwayFromZero);
     private int PaddingX => Px(3);
     private int LabelGap => Px(2);
-    private int LabelWidth => Px(37);
+    private int LabelWidth => Px(38);
     private int CellSpacing => Px(3);
     private int CellWidth => 2 * PaddingX + _ring.Diameter + (_minimal ? 0 : LabelGap + LabelWidth);
 
@@ -206,9 +206,10 @@ internal sealed class WidgetForm : Form
         if (_visible.Count == 0)
             return;
 
-        using var font = _minimal ? null : new Font("Segoe UI Semibold", Px(TextSize), GraphicsUnit.Pixel);
+        using var font = _minimal ? null : new Font("Trebuchet MS", Px(TextSize), FontStyle.Bold, GraphicsUnit.Pixel);
         using var format = StringFormat.GenericTypographic;
         // Anchor every label to its ring and reserve enough width for 100%.
+        format.FormatFlags |= StringFormatFlags.NoWrap;
         format.LineAlignment = StringAlignment.Center;
         for (var i = 0; i < _visible.Count; i++)
         {
